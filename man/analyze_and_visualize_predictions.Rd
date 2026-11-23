@@ -86,59 +86,45 @@ This function is the primary tool for evaluating and visualizing the
   }
 }
 \examples{
-\dontrun{
-# This example shows the complete workflow: training a model with the
-# built-in architecture and then visualizing its predictions.
-
-# 1. Load data and packages
-library(deepReveal)
+# 1. Benchmark predictions stored with the example data (no Keras needed):
+# 70 test stands, observed classes and the matching "_pred" columns.
 data("deepReveal_example_data")
-
-# 2. Prepare data for training
-# The example data has 7 instances. We'll use 5 for training/validation and 2 for testing.
-full_data <- deepReveal_example_data$train_data # Use the largest split for demonstration
-train_and_val_data <- full_data[1:5, ]
-test_data <- full_data[6:7, ]
-
-input_features <- deepReveal_example_data$input_features
+preds <- deepReveal_example_data$top_model_predictions
 target_features <- deepReveal_example_data$target_features
 
-# 3. Train the model using the built-in "manuscript_model_v3"
-nn_params <- list(
+viz_output <- analyze_and_visualize_predictions(
+  test_data_with_predictions = preds,
+  target_features = target_features,
+  selected_stands = preds$inventory_id[1:4],
+  stand_id_col = "inventory_id"
+)
+head(viz_output$stand_stats)
+
+\dontrun{
+# 2. The same for a freshly trained model. Needs keras3 (or keras) with a
+# working Python backend; uses the built-in "manuscript_model_v3".
+ex <- deepReveal_example_data
+training_results <- compile_fit_predict_nn(
+  train_data = ex$train_data,       # 387 stands
+  validation_data = ex$val_data,    # 26 stands
+  test_data = ex$test_data,         # 70 stands
+  input_features = ex$input_features,
+  target_features = ex$target_features,
   architecture = "manuscript_model_v3",
   build_params = list(lambda1 = 1e-5, lambda2 = 1e-5),
-  fit_params = list(epochs = 20, batch_size = 1), # Small params for a small dataset
+  fit_params = list(epochs = 20, batch_size = 16),
   loss = "kl_divergence",
   seed = 123
 )
 
-training_results <- compile_fit_predict_nn(
-  train_data = train_and_val_data,
-  validation_data = train_and_val_data, # Using same data for simplicity
-  test_data = test_data,
-  input_features = input_features,
-  target_features = target_features,
-  nn_config = nn_params
-)
-
-# 4. Prepare the prediction data frame for visualization
-test_data_with_preds <- dplyr::bind_cols(
-  test_data,
-  training_results$predictions
-)
-
-# 5. Run the visualization function
-# We will select the two test stands for the histogram plot.
-stands_to_plot <- test_data$inventory_id
+test_data_with_preds <- dplyr::bind_cols(ex$test_data, training_results$predictions)
 
 viz_output <- analyze_and_visualize_predictions(
   test_data_with_predictions = test_data_with_preds,
-  target_features = target_features,
-  selected_stands = stands_to_plot,
+  target_features = ex$target_features,
+  selected_stands = ex$test_data$inventory_id[1:4],
   stand_id_col = "inventory_id"
 )
-
-# Display the generated scatterplot
 print(viz_output$plots$scatterplot)
 }
 }

@@ -125,11 +125,9 @@ configure their Python environment before use (e.g., via `keras::install_keras()
 
 \examples{
 \dontrun{
-# This is a conceptual example demonstrating how to use the function
-# with the example data and model provided in the 'deepReveal' package.
-
-# We assume a metric function `kl_divergence_metric` is defined.
-# kl_divergence_metric <- function(y_true, y_pred) { ... }
+# Needs keras3 (or keras) with a working Python backend.
+# Uses the example data and model provided in the 'deepReveal' package and
+# the package's KL divergence metric, kl_divergence_metric().
 
 # Path to the example Keras model included in the package
 model_path <- system.file("extdata", "deepReveal_example_model.keras",

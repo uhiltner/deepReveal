@@ -125,8 +125,7 @@ It is designed to work with either the `keras` or `keras3` R package.
 
 \examples{
 \dontrun{
-# Assume pfi_results is available from permutation_feature_importance()
-# pfi_results <- permutation_feature_importance(...)
+# Needs keras3 (or keras) with a working Python backend.
 
 # Path to the example Keras model
 model_path <- system.file("extdata", "deepReveal_example_model.keras", package = "deepReveal")
@@ -135,6 +134,17 @@ model_path <- system.file("extdata", "deepReveal_example_model.keras", package =
 data("deepReveal_example_data")
 temp_data_path <- file.path(tempdir(), "model_data.RData")
 save(deepReveal_example_data, file = temp_data_path)
+
+# Feature ranking from permutation_feature_importance()
+pfi_results <- permutation_feature_importance(
+  model_path = model_path,
+  model_data_name = "deepReveal_example_data",
+  model_data_path = temp_data_path,
+  input_feature_set = "full.inputs",
+  metric_function = kl_divergence_metric,
+  n_permutations = 2,
+  seed = 123
+)$results
 
 # Define custom labels for a more readable plot legend
 custom_labels <- c("stems.ha_dbhclass10" = "DBH: (8, 11.5] cm",
@@ -149,7 +159,7 @@ sensitivity_output <- feature_value_sensitivity(
   importance_results = pfi_results,
   top_n_features = 4,
   target_labels = custom_labels,
-  features_to_exclude = "stems.ha_dbhclass4",
+  features_to_exclude = "stems.ha_dbhclass52", # e.g. the open top class
   plot_filename_base = "feature_sensitivity_example",
   plot_save_path = tempdir(),
   seed = 123

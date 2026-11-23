@@ -76,3 +76,28 @@ The heatmap organizes feature sets (columns) from best-performing
   the validation loss. The function can also annotate the `min_val_loss` value
   for each feature set's column.
 }
+\examples{
+# Toy results file with made-up validation losses. In practice this file is
+# written by run_feature_set_sensitivity_training() and the importance
+# ranking comes from permutation_feature_importance().
+all_results_list <- list(
+  Top2 = list(input_features_used = c("stem_number.ha_raw", "basal_area.m2.ha_raw"),
+              min_val_loss = 0.12),
+  Top3 = list(input_features_used = c("stem_number.ha_raw", "basal_area.m2.ha_raw",
+                                      "hmax.m"),
+              min_val_loss = 0.10)
+)
+results_path <- file.path(tempdir(), "fs_results_toy.RData")
+save(all_results_list, file = results_path)
+
+importance <- data.frame(
+  Feature = c("stem_number.ha_raw", "basal_area.m2.ha_raw", "hmax.m"),
+  Importance = c(0.30, 0.20, 0.05)
+)
+heatmap_output <- plot_feature_set_val_loss_heatmap(
+  sensitivity_results_rdata_path = results_path,
+  importance_results = importance
+)
+heatmap_output$plot_data
+
+}

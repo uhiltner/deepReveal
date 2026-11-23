@@ -81,11 +81,9 @@
 #'
 #' @examples
 #' \dontrun{
-#' # This is a conceptual example demonstrating how to use the function
-#' # with the example data and model provided in the 'deepReveal' package.
-#'
-#' # We assume a metric function `kl_divergence_metric` is defined.
-#' # kl_divergence_metric <- function(y_true, y_pred) { ... }
+#' # Needs keras3 (or keras) with a working Python backend.
+#' # Uses the example data and model provided in the 'deepReveal' package and
+#' # the package's KL divergence metric, kl_divergence_metric().
 #'
 #' # Path to the example Keras model included in the package
 #' model_path <- system.file("extdata", "deepReveal_example_model.keras",
@@ -447,8 +445,7 @@ permutation_feature_importance <- function(model_path,
 #'
 #' @examples
 #' \dontrun{
-#' # Assume pfi_results is available from permutation_feature_importance()
-#' # pfi_results <- permutation_feature_importance(...)
+#' # Needs keras3 (or keras) with a working Python backend.
 #'
 #' # Path to the example Keras model
 #' model_path <- system.file("extdata", "deepReveal_example_model.keras", package = "deepReveal")
@@ -457,6 +454,17 @@ permutation_feature_importance <- function(model_path,
 #' data("deepReveal_example_data")
 #' temp_data_path <- file.path(tempdir(), "model_data.RData")
 #' save(deepReveal_example_data, file = temp_data_path)
+#'
+#' # Feature ranking from permutation_feature_importance()
+#' pfi_results <- permutation_feature_importance(
+#'   model_path = model_path,
+#'   model_data_name = "deepReveal_example_data",
+#'   model_data_path = temp_data_path,
+#'   input_feature_set = "full.inputs",
+#'   metric_function = kl_divergence_metric,
+#'   n_permutations = 2,
+#'   seed = 123
+#' )$results
 #'
 #' # Define custom labels for a more readable plot legend
 #' custom_labels <- c("stems.ha_dbhclass10" = "DBH: (8, 11.5] cm",
@@ -471,7 +479,7 @@ permutation_feature_importance <- function(model_path,
 #'   importance_results = pfi_results,
 #'   top_n_features = 4,
 #'   target_labels = custom_labels,
-#'   features_to_exclude = "stems.ha_dbhclass4",
+#'   features_to_exclude = "stems.ha_dbhclass52", # e.g. the open top class
 #'   plot_filename_base = "feature_sensitivity_example",
 #'   plot_save_path = tempdir(),
 #'   seed = 123
@@ -765,14 +773,17 @@ feature_value_sensitivity <- function(model_path,
 #'
 #' @examples
 #' \dontrun{
-#' # This is a conceptual example of the full workflow.
-#' # Assumes deepReveal_example_data is loaded and saved to a temp file.
+#' # Needs keras3 (or keras) with a working Python backend; trains one
+#' # network per feature set.
+#' data("deepReveal_example_data")
 #' temp_data_path <- file.path(tempdir(), "model_data_for_fs_sens.RData")
+#' save(deepReveal_example_data, file = temp_data_path)
 #'
 #' # 1. Define feature sets to test (e.g., from PFI results)
 #' feature_sets <- list(
-#'   Top2 = c("stem_number.ha", "basal_area.m2.ha"),
-#'   Top4 = c("stem_number.ha", "basal_area.m2.ha", "hmax.m", "conifer_share.prct")
+#'   Top2 = c("stem_number.ha_raw", "basal_area.m2.ha_raw"),
+#'   Top4 = c("stem_number.ha_raw", "basal_area.m2.ha_raw", "hmax.m",
+#'            "conifer_share.prct")
 #' )
 #'
 #' # 2. Define the neural network configuration using the built-in model
@@ -962,6 +973,30 @@ run_feature_set_sensitivity_training <- function(model_data_path,
 #' @importFrom RColorBrewer brewer.pal.info
 #' @importFrom rlang .data
 #'
+#' @examples
+#' # Toy results file with made-up validation losses. In practice this file is
+#' # written by run_feature_set_sensitivity_training() and the importance
+#' # ranking comes from permutation_feature_importance().
+#' all_results_list <- list(
+#'   Top2 = list(input_features_used = c("stem_number.ha_raw", "basal_area.m2.ha_raw"),
+#'               min_val_loss = 0.12),
+#'   Top3 = list(input_features_used = c("stem_number.ha_raw", "basal_area.m2.ha_raw",
+#'                                       "hmax.m"),
+#'               min_val_loss = 0.10)
+#' )
+#' results_path <- file.path(tempdir(), "fs_results_toy.RData")
+#' save(all_results_list, file = results_path)
+#'
+#' importance <- data.frame(
+#'   Feature = c("stem_number.ha_raw", "basal_area.m2.ha_raw", "hmax.m"),
+#'   Importance = c(0.30, 0.20, 0.05)
+#' )
+#' heatmap_output <- plot_feature_set_val_loss_heatmap(
+#'   sensitivity_results_rdata_path = results_path,
+#'   importance_results = importance
+#' )
+#' heatmap_output$plot_data
+#'
 #' @export
 plot_feature_set_val_loss_heatmap <- function(sensitivity_results_rdata_path,
                                               importance_results,
@@ -1132,22 +1167,34 @@ plot_feature_set_val_loss_heatmap <- function(sensitivity_results_rdata_path,
 #' @importFrom stringr str_sort
 #'
 #' @examples
-#' \dontrun{
-#' # Assume results_rdata_path is available from previous steps and
-#' # analyze_and_visualize_predictions_func is a defined function.
+#' # A results file in the format written by
+#' # run_feature_set_sensitivity_training(), built here from the benchmark
+#' # predictions stored with the example data (one feature set, no Keras needed).
+#' data("deepReveal_example_data")
+#' ex <- deepReveal_example_data
+#' tf <- ex$target_features
+#' all_results_list <- list(
+#'   full = list(
+#'     feature_set_name = "full",
+#'     inventory_ids = ex$test_data$inventory_id,
+#'     true_values = as.data.frame(ex$test_data[, tf]),
+#'     predicted_values = ex$top_model_predictions[, paste0(tf, "_pred")],
+#'     input_features_used = ex$input_features,
+#'     min_val_loss = NA_real_
+#'   )
+#' )
+#' results_path <- file.path(tempdir(), "fs_results_example.RData")
+#' save(all_results_list, file = results_path)
 #'
-#' # Run the plot generation function, specifying a different stand ID column
+#' # Writes plots and statistics into one subdirectory per feature set
 #' all_stats <- generate_feature_set_prediction_plots(
-#'   sensitivity_results_rdata_path = "path/to/fs_sensitivity_results.RData",
+#'   sensitivity_results_rdata_path = results_path,
 #'   analyze_and_visualize_predictions_func = analyze_and_visualize_predictions,
-#'   stemsstand_csv_path = "path/to/your/stemsStands_data.csv",
-#'   plot_save_path_base = "path/to/save/all_feature_set_plots/",
-#'   stand_id_col = "PlotID",
-#'   features_to_exclude = "stems.ha_dbhclass_lowest",
-#'   num_stands_for_histograms = 12,
+#'   plot_save_path_base = file.path(tempdir(), "fs_plots"),
+#'   num_stands_for_histograms = 4,
 #'   stand_sampling_seed = 456
 #' )
-#' }
+#' head(all_stats$full$stand_stats)
 #' @export
 generate_feature_set_prediction_plots <- function(
     sensitivity_results_rdata_path,
@@ -1324,59 +1371,45 @@ generate_feature_set_prediction_plots <- function(
 #' @importFrom magrittr %>%
 #'
 #' @examples
-#' \dontrun{
-#' # This example shows the complete workflow: training a model with the
-#' # built-in architecture and then visualizing its predictions.
-#'
-#' # 1. Load data and packages
-#' library(deepReveal)
+#' # 1. Benchmark predictions stored with the example data (no Keras needed):
+#' # 70 test stands, observed classes and the matching "_pred" columns.
 #' data("deepReveal_example_data")
-#'
-#' # 2. Prepare data for training
-#' # The example data has 7 instances. We'll use 5 for training/validation and 2 for testing.
-#' full_data <- deepReveal_example_data$train_data # Use the largest split for demonstration
-#' train_and_val_data <- full_data[1:5, ]
-#' test_data <- full_data[6:7, ]
-#'
-#' input_features <- deepReveal_example_data$input_features
+#' preds <- deepReveal_example_data$top_model_predictions
 #' target_features <- deepReveal_example_data$target_features
 #'
-#' # 3. Train the model using the built-in "manuscript_model_v3"
-#' nn_params <- list(
+#' viz_output <- analyze_and_visualize_predictions(
+#'   test_data_with_predictions = preds,
+#'   target_features = target_features,
+#'   selected_stands = preds$inventory_id[1:4],
+#'   stand_id_col = "inventory_id"
+#' )
+#' head(viz_output$stand_stats)
+#'
+#' \dontrun{
+#' # 2. The same for a freshly trained model. Needs keras3 (or keras) with a
+#' # working Python backend; uses the built-in "manuscript_model_v3".
+#' ex <- deepReveal_example_data
+#' training_results <- compile_fit_predict_nn(
+#'   train_data = ex$train_data,       # 387 stands
+#'   validation_data = ex$val_data,    # 26 stands
+#'   test_data = ex$test_data,         # 70 stands
+#'   input_features = ex$input_features,
+#'   target_features = ex$target_features,
 #'   architecture = "manuscript_model_v3",
 #'   build_params = list(lambda1 = 1e-5, lambda2 = 1e-5),
-#'   fit_params = list(epochs = 20, batch_size = 1), # Small params for a small dataset
+#'   fit_params = list(epochs = 20, batch_size = 16),
 #'   loss = "kl_divergence",
 #'   seed = 123
 #' )
 #'
-#' training_results <- compile_fit_predict_nn(
-#'   train_data = train_and_val_data,
-#'   validation_data = train_and_val_data, # Using same data for simplicity
-#'   test_data = test_data,
-#'   input_features = input_features,
-#'   target_features = target_features,
-#'   nn_config = nn_params
-#' )
-#'
-#' # 4. Prepare the prediction data frame for visualization
-#' test_data_with_preds <- dplyr::bind_cols(
-#'   test_data,
-#'   training_results$predictions
-#' )
-#'
-#' # 5. Run the visualization function
-#' # We will select the two test stands for the histogram plot.
-#' stands_to_plot <- test_data$inventory_id
+#' test_data_with_preds <- dplyr::bind_cols(ex$test_data, training_results$predictions)
 #'
 #' viz_output <- analyze_and_visualize_predictions(
 #'   test_data_with_predictions = test_data_with_preds,
-#'   target_features = target_features,
-#'   selected_stands = stands_to_plot,
+#'   target_features = ex$target_features,
+#'   selected_stands = ex$test_data$inventory_id[1:4],
 #'   stand_id_col = "inventory_id"
 #' )
-#'
-#' # Display the generated scatterplot
 #' print(viz_output$plots$scatterplot)
 #' }
 #' @export
@@ -1569,9 +1602,11 @@ analyze_and_visualize_predictions <- function(
 #'
 #' @examples
 #' \dontrun{
-#' # --- Example 1: Using the built-in architecture ---
-#' # (Assumes deepReveal_example_data is loaded and split into train_df, etc.)
+#' # Needs keras3 (or keras) with a working Python backend.
+#' data("deepReveal_example_data")
+#' ex <- deepReveal_example_data
 #'
+#' # --- Example 1: Using the built-in architecture ---
 #' # Define hyperparameters for the built-in model
 #' built_in_params <- list(
 #'   activation = "relu",
@@ -1580,20 +1615,21 @@ analyze_and_visualize_predictions <- function(
 #' )
 #'
 #' model_results_v3 <- compile_fit_predict_nn(
-#'   train_data = train_df,
-#'   validation_data = val_df,
-#'   test_data = test_df,
-#'   input_features = your_input_features,
-#'   target_features = your_target_features,
+#'   train_data = ex$train_data,       # 387 stands
+#'   validation_data = ex$val_data,    # 26 stands
+#'   test_data = ex$test_data,         # 70 stands
+#'   input_features = ex$input_features,
+#'   target_features = ex$target_features,
 #'   architecture = "manuscript_model_v3", # Select the built-in model
 #'   build_params = built_in_params,
-#'   fit_params = list(epochs = 50, batch_size = 2), # Use a small batch for 7 instances
-#'   loss = "softmax", # Or your custom loss function
+#'   fit_params = list(epochs = 50, batch_size = 16),
+#'   loss = "kl_divergence", # Or your custom loss function
 #'   seed = 123
 #' )
 #'
-#' # Example 2. Define a custom function to build your desired Keras model.
-#' # This function can be as simple or complex as needed.
+#' # --- Example 2: A custom function that builds your own Keras model ---
+#' # This function can be as simple or complex as needed. It must accept
+#' # `input_shape` and `output_units`; further arguments come from build_params.
 #' create_my_nn <- function(input_shape, output_units, units1 = 64, activation = "relu") {
 #'   # Check for Keras package availability
 #'   if (requireNamespace("keras3", quietly = TRUE)) {
@@ -1608,33 +1644,26 @@ analyze_and_visualize_predictions <- function(
 #'   keras_model_sequential <- get("keras_model_sequential", asNamespace(keras_pkg))
 #'   layer_dense <- get("layer_dense", asNamespace(keras_pkg))
 #'
-#'   model <- keras_model_sequential(name = "MyCustomModel") %>%
-#'     layer_dense(units = units1, activation = activation, input_shape = input_shape) %>%
-#'     layer_dense(units = output_units, activation = 'softmax') # Example output layer
+#'   model <- keras_model_sequential(name = "MyCustomModel") |>
+#'     layer_dense(units = units1, activation = activation, input_shape = input_shape) |>
+#'     layer_dense(units = output_units, activation = "softmax") # Example output layer
 #'
 #'   return(model)
 #' }
 #'
-#' # 2. Prepare dummy data (replace with your actual data)
-#' # (See previous function examples for data preparation)
-#'
-#' # 3. Define parameters for the model building and fitting
-#' my_build_params <- list(units1 = 128, activation = "tanh")
-#' my_fit_params <- list(epochs = 10, batch_size = 32)
-#'
-#' # 4. Run the training workflow
+#' # Run the training workflow with the custom builder
 #' model_results_custom <- compile_fit_predict_nn(
-  #'   train_data = train_df,
-  #'   validation_data = val_df,
-  #'   test_data = test_df,
-  #'   input_features = your_input_features,
-  #'   target_features = your_target_features,
-  #'   architecture = NULL, # Explicitly use custom mode
-  #'   build_model_func = create_my_nn,
-  #'   build_params = list(units1 = 32),
-  #'   fit_params = list(epochs = 50, batch_size = 2),
-  #'   seed = 456
-  #' )
+#'   train_data = ex$train_data,
+#'   validation_data = ex$val_data,
+#'   test_data = ex$test_data,
+#'   input_features = ex$input_features,
+#'   target_features = ex$target_features,
+#'   architecture = NULL, # Explicitly use custom mode
+#'   build_model_func = create_my_nn,
+#'   build_params = list(units1 = 32),
+#'   fit_params = list(epochs = 50, batch_size = 16),
+#'   seed = 456
+#' )
 #'
 #' # Inspect results
 #' summary(model_results_custom$model)
@@ -2563,17 +2592,26 @@ compute_prediction_metrics <- function(true_abs, pred_rel,
 #' @seealso [compute_prediction_metrics()] for evaluating the resulting
 #'   perturbed predictions.
 #' @examples
-#' \dontrun{
+#' # Two stands with raw (unscaled) inputs and the min-max scalers used in
+#' # training (illustrative values)
+#' stands <- data.frame(stem_number.ha_raw   = c(400, 800),
+#'                      basal_area.m2.ha_raw = c(20, 35))
+#' scalers <- list(min = c(stem_number.ha_raw = 100,  basal_area.m2.ha_raw = 5),
+#'                 max = c(stem_number.ha_raw = 2000, basal_area.m2.ha_raw = 60))
+#'
+#' # +10 % basal area, then min-max scale both features
 #' X_perturbed <- perturb_features(
-#'   features_raw  = stand_features,
-#'   perturb_feats = "basal_area.m2.ha",
+#'   features_raw  = stands,
+#'   perturb_feats = "basal_area.m2.ha_raw",
 #'   multipliers   = 1.10,
-#'   scalers       = training_scalers,
-#'   feature_order = feature_names
+#'   scalers       = scalers,
+#'   feature_order = c("stem_number.ha_raw", "basal_area.m2.ha_raw")
 #' )
-#' preds <- predict(model, X_perturbed, verbose = 0)
-#' compute_prediction_metrics(true_ssd, preds[1, ])
-#' }
+#' X_perturbed
+#'
+#' # X_perturbed is the input matrix for a trained model, e.g.
+#' # preds <- predict(model, X_perturbed, verbose = 0), and each row of preds
+#' # can be compared with the observed SSD via compute_prediction_metrics().
 #' @export
 perturb_features <- function(features_raw, perturb_feats, multipliers,
                                scalers, feature_order) {

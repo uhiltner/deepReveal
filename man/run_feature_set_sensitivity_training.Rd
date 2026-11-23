@@ -78,14 +78,17 @@ The function systematically trains a new model for each feature set
 
 \examples{
 \dontrun{
-# This is a conceptual example of the full workflow.
-# Assumes deepReveal_example_data is loaded and saved to a temp file.
+# Needs keras3 (or keras) with a working Python backend; trains one
+# network per feature set.
+data("deepReveal_example_data")
 temp_data_path <- file.path(tempdir(), "model_data_for_fs_sens.RData")
+save(deepReveal_example_data, file = temp_data_path)
 
 # 1. Define feature sets to test (e.g., from PFI results)
 feature_sets <- list(
-  Top2 = c("stem_number.ha", "basal_area.m2.ha"),
-  Top4 = c("stem_number.ha", "basal_area.m2.ha", "hmax.m", "conifer_share.prct")
+  Top2 = c("stem_number.ha_raw", "basal_area.m2.ha_raw"),
+  Top4 = c("stem_number.ha_raw", "basal_area.m2.ha_raw", "hmax.m",
+           "conifer_share.prct")
 )
 
 # 2. Define the neural network configuration using the built-in model

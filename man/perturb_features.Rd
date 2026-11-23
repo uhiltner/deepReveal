@@ -51,17 +51,26 @@ Applies multiplicative noise to selected features in a raw
   accordingly.
 }
 \examples{
-\dontrun{
+# Two stands with raw (unscaled) inputs and the min-max scalers used in
+# training (illustrative values)
+stands <- data.frame(stem_number.ha_raw   = c(400, 800),
+                     basal_area.m2.ha_raw = c(20, 35))
+scalers <- list(min = c(stem_number.ha_raw = 100,  basal_area.m2.ha_raw = 5),
+                max = c(stem_number.ha_raw = 2000, basal_area.m2.ha_raw = 60))
+
+# +10 \% basal area, then min-max scale both features
 X_perturbed <- perturb_features(
-  features_raw  = stand_features,
-  perturb_feats = "basal_area.m2.ha",
+  features_raw  = stands,
+  perturb_feats = "basal_area.m2.ha_raw",
   multipliers   = 1.10,
-  scalers       = training_scalers,
-  feature_order = feature_names
+  scalers       = scalers,
+  feature_order = c("stem_number.ha_raw", "basal_area.m2.ha_raw")
 )
-preds <- predict(model, X_perturbed, verbose = 0)
-compute_prediction_metrics(true_ssd, preds[1, ])
-}
+X_perturbed
+
+# X_perturbed is the input matrix for a trained model, e.g.
+# preds <- predict(model, X_perturbed, verbose = 0), and each row of preds
+# can be compared with the observed SSD via compute_prediction_metrics().
 }
 \seealso{
 [compute_prediction_metrics()] for evaluating the resulting

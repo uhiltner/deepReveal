@@ -90,9 +90,11 @@ This function is designed to be the central training engine for the
 
 \examples{
 \dontrun{
-# --- Example 1: Using the built-in architecture ---
-# (Assumes deepReveal_example_data is loaded and split into train_df, etc.)
+# Needs keras3 (or keras) with a working Python backend.
+data("deepReveal_example_data")
+ex <- deepReveal_example_data
 
+# --- Example 1: Using the built-in architecture ---
 # Define hyperparameters for the built-in model
 built_in_params <- list(
   activation = "relu",
@@ -101,20 +103,21 @@ built_in_params <- list(
 )
 
 model_results_v3 <- compile_fit_predict_nn(
-  train_data = train_df,
-  validation_data = val_df,
-  test_data = test_df,
-  input_features = your_input_features,
-  target_features = your_target_features,
+  train_data = ex$train_data,       # 387 stands
+  validation_data = ex$val_data,    # 26 stands
+  test_data = ex$test_data,         # 70 stands
+  input_features = ex$input_features,
+  target_features = ex$target_features,
   architecture = "manuscript_model_v3", # Select the built-in model
   build_params = built_in_params,
-  fit_params = list(epochs = 50, batch_size = 2), # Use a small batch for 7 instances
-  loss = "softmax", # Or your custom loss function
+  fit_params = list(epochs = 50, batch_size = 16),
+  loss = "kl_divergence", # Or your custom loss function
   seed = 123
 )
 
-# Example 2. Define a custom function to build your desired Keras model.
-# This function can be as simple or complex as needed.
+# --- Example 2: A custom function that builds your own Keras model ---
+# This function can be as simple or complex as needed. It must accept
+# `input_shape` and `output_units`; further arguments come from build_params.
 create_my_nn <- function(input_shape, output_units, units1 = 64, activation = "relu") {
   # Check for Keras package availability
   if (requireNamespace("keras3", quietly = TRUE)) {
@@ -129,31 +132,24 @@ create_my_nn <- function(input_shape, output_units, units1 = 64, activation = "r
   keras_model_sequential <- get("keras_model_sequential", asNamespace(keras_pkg))
   layer_dense <- get("layer_dense", asNamespace(keras_pkg))
 
-  model <- keras_model_sequential(name = "MyCustomModel") \%>\%
-    layer_dense(units = units1, activation = activation, input_shape = input_shape) \%>\%
-    layer_dense(units = output_units, activation = 'softmax') # Example output layer
+  model <- keras_model_sequential(name = "MyCustomModel") |>
+    layer_dense(units = units1, activation = activation, input_shape = input_shape) |>
+    layer_dense(units = output_units, activation = "softmax") # Example output layer
 
   return(model)
 }
 
-# 2. Prepare dummy data (replace with your actual data)
-# (See previous function examples for data preparation)
-
-# 3. Define parameters for the model building and fitting
-my_build_params <- list(units1 = 128, activation = "tanh")
-my_fit_params <- list(epochs = 10, batch_size = 32)
-
-# 4. Run the training workflow
+# Run the training workflow with the custom builder
 model_results_custom <- compile_fit_predict_nn(
-  train_data = train_df,
-  validation_data = val_df,
-  test_data = test_df,
-  input_features = your_input_features,
-  target_features = your_target_features,
+  train_data = ex$train_data,
+  validation_data = ex$val_data,
+  test_data = ex$test_data,
+  input_features = ex$input_features,
+  target_features = ex$target_features,
   architecture = NULL, # Explicitly use custom mode
   build_model_func = create_my_nn,
   build_params = list(units1 = 32),
-  fit_params = list(epochs = 50, batch_size = 2),
+  fit_params = list(epochs = 50, batch_size = 16),
   seed = 456
 )
 

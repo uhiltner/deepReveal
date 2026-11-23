@@ -70,20 +70,32 @@ This function acts as a batch processor. It loops through the list
   analysis. It creates a separate subdirectory for each feature set.
 }
 \examples{
-\dontrun{
-# Assume results_rdata_path is available from previous steps and
-# analyze_and_visualize_predictions_func is a defined function.
+# A results file in the format written by
+# run_feature_set_sensitivity_training(), built here from the benchmark
+# predictions stored with the example data (one feature set, no Keras needed).
+data("deepReveal_example_data")
+ex <- deepReveal_example_data
+tf <- ex$target_features
+all_results_list <- list(
+  full = list(
+    feature_set_name = "full",
+    inventory_ids = ex$test_data$inventory_id,
+    true_values = as.data.frame(ex$test_data[, tf]),
+    predicted_values = ex$top_model_predictions[, paste0(tf, "_pred")],
+    input_features_used = ex$input_features,
+    min_val_loss = NA_real_
+  )
+)
+results_path <- file.path(tempdir(), "fs_results_example.RData")
+save(all_results_list, file = results_path)
 
-# Run the plot generation function, specifying a different stand ID column
+# Writes plots and statistics into one subdirectory per feature set
 all_stats <- generate_feature_set_prediction_plots(
-  sensitivity_results_rdata_path = "path/to/fs_sensitivity_results.RData",
+  sensitivity_results_rdata_path = results_path,
   analyze_and_visualize_predictions_func = analyze_and_visualize_predictions,
-  stemsstand_csv_path = "path/to/your/stemsStands_data.csv",
-  plot_save_path_base = "path/to/save/all_feature_set_plots/",
-  stand_id_col = "PlotID",
-  features_to_exclude = "stems.ha_dbhclass_lowest",
-  num_stands_for_histograms = 12,
+  plot_save_path_base = file.path(tempdir(), "fs_plots"),
+  num_stands_for_histograms = 4,
   stand_sampling_seed = 456
 )
-}
+head(all_stats$full$stand_stats)
 }
