@@ -20,11 +20,6 @@ export(plot_feature_set_val_loss_heatmap)
 export(run_feature_set_sensitivity_training)
 export(stand_basal_area)
 export(stand_qmd)
-importFrom(Metrics,
-  mae,
-  mse,
-  rmse
-)
 importFrom(RColorBrewer,
   brewer.pal,
   brewer.pal.info
@@ -97,10 +92,6 @@ importFrom(ggplot2,
   unit
 )
 importFrom(magrittr,"%>%")
-importFrom(philentropy,
-  KL,
-  distance
-)
 importFrom(readr,read_csv)
 importFrom(rlang,
   "%||%",

@@ -1322,8 +1322,6 @@ generate_feature_set_prediction_plots <- function(
 #' @importFrom utils write.csv
 #' @importFrom rlang .data :=
 #' @importFrom stringr str_sort
-#' @importFrom philentropy KL
-#' @importFrom Metrics rmse mse mae
 #' @importFrom magrittr %>%
 #'
 #' @examples
@@ -1402,9 +1400,6 @@ analyze_and_visualize_predictions <- function(
       plot_units = "cm"
     )) {
 
-  # --- 0. Initial Setup & Validation ---
-  if (!requireNamespace("Metrics", quietly = TRUE)) stop("Package 'Metrics' is required.")
-
   # --- 1. Calculate Per-Stand Statistics ---
   stand_stats_df <- test_data_with_predictions %>%
     dplyr::group_by(.data[[stand_id_col]]) %>%
@@ -1415,9 +1410,9 @@ analyze_and_visualize_predictions <- function(
         ss_tot <- sum((true - mean(true, na.rm = TRUE))^2, na.rm = TRUE)
         if (ss_tot > 1e-9) 1 - sum((true - pred)^2, na.rm = TRUE) / ss_tot else NA_real_
       },
-      RMSE = Metrics::rmse(dplyr::c_across(dplyr::all_of(target_features)), dplyr::c_across(paste0(target_features, "_pred"))),
-      MSE = Metrics::mse(dplyr::c_across(dplyr::all_of(target_features)), dplyr::c_across(paste0(target_features, "_pred"))),
-      MAE = Metrics::mae(dplyr::c_across(dplyr::all_of(target_features)), dplyr::c_across(paste0(target_features, "_pred"))),
+      RMSE = rmse_(dplyr::c_across(dplyr::all_of(target_features)), dplyr::c_across(paste0(target_features, "_pred"))),
+      MSE = mse_(dplyr::c_across(dplyr::all_of(target_features)), dplyr::c_across(paste0(target_features, "_pred"))),
+      MAE = mae_(dplyr::c_across(dplyr::all_of(target_features)), dplyr::c_across(paste0(target_features, "_pred"))),
       .groups = "drop"
     )
 
@@ -1433,9 +1428,9 @@ analyze_and_visualize_predictions <- function(
     data.frame(
       Target_Feature = feature,
       R2 = if (ss_tot_cls > 1e-9) 1 - sum((true_vals - pred_vals)^2, na.rm = TRUE) / ss_tot_cls else NA_real_,
-      RMSE = Metrics::rmse(true_vals, pred_vals),
-      MSE = Metrics::mse(true_vals, pred_vals),
-      MAE = Metrics::mae(true_vals, pred_vals),
+      RMSE = rmse_(true_vals, pred_vals),
+      MSE = mse_(true_vals, pred_vals),
+      MAE = mae_(true_vals, pred_vals),
       KL = kl_div
     )
   })
@@ -1800,6 +1795,9 @@ compile_fit_predict_nn <- function(train_data,
 #' @details This function treats each row of the input matrices (`true_y`, `pred_y`)
 #'   as a separate probability distribution. For each row, it calculates the
 #'   KL divergence DKL(P || Q) and returns the mean of these values.
+#'   Before the divergence is computed, `smoothing_value` is added to every
+#'   class and each row is renormalised to sum to 1. The result is in nats
+#'   (natural logarithm).
 #'
 #' @param true_y A numeric matrix of non-negative true target values.
 #' @param pred_y A numeric matrix of non-negative predicted target values.
@@ -1823,14 +1821,9 @@ compile_fit_predict_nn <- function(train_data,
 #' #   metric_function  = kl_divergence_metric,
 #' #   higher_is_better = FALSE)
 #'
-#' @importFrom philentropy distance
-#'
 #' @export
 kl_divergence_metric <- function(true_y, pred_y, smoothing_value = 1e-9) {
   # --- 0. Validation ---
-  if (!requireNamespace("philentropy", quietly = TRUE)) {
-    stop("Package 'philentropy' is required. Please install it.", call. = FALSE)
-  }
   if (any(true_y < 0, na.rm = TRUE) || any(pred_y < 0, na.rm = TRUE)) {
     warning("Input values contain negative numbers.")
   }
@@ -1862,11 +1855,7 @@ kl_divergence_metric <- function(true_y, pred_y, smoothing_value = 1e-9) {
     norm_true <- smoothed_true / sum( smoothed_true, na.rm = TRUE)
     norm_pred <- smoothed_pred / sum( smoothed_pred, na.rm = TRUE)
 
-    prob_matrix <- rbind(norm_true, norm_pred)
-
-    # --- THIS IS THE CORRECTED LINE ---
-    # Use distance() for a direct comparison, which reliably returns a single number.
-    return(suppressMessages(philentropy::distance(prob_matrix, method = "kullback-leibler", unit = "log")))
+    return(kl_pair_log_(norm_true, norm_pred))
 
   }, FUN.VALUE = numeric(1))
 
@@ -1875,6 +1864,60 @@ kl_divergence_metric <- function(true_y, pred_y, smoothing_value = 1e-9) {
 
   return(mean_kl)
 }
+
+
+#' KL divergence of one pair of probability vectors in nats (internal)
+#'
+#' @description Base-R replacement for
+#'   `philentropy::distance(rbind(p, q), method = "kullback-leibler", unit = "log")`
+#'   (philentropy >= 0.10.0), introduced when the `philentropy` dependency was
+#'   dropped. It reproduces that call term by term, so [kl_divergence_metric()]
+#'   returns the same numbers as before:
+#'   \itemize{
+#'     \item a class with `p = 0` and `q = 0` contributes 0;
+#'     \item `q = 0` is replaced by `epsilon` (philentropy default `1e-5`);
+#'     \item a class with `p / q = 0` contributes 0;
+#'     \item `NA` inputs and negative ratios give `NaN` (no error, no warning);
+#'     \item terms are added one after the other in double precision, as in
+#'       philentropy's C++ loop (`sum()` would accumulate in long double).
+#'   }
+#'   No renormalisation or smoothing happens here; the caller does that.
+#' @param p Numeric vector. Reference distribution P.
+#' @param q Numeric vector. Comparison distribution Q, same length as `p`.
+#' @param epsilon Numeric. Replacement for `q = 0`. Default `1e-5`.
+#' @return Numeric scalar: KL(P || Q) in nats.
+#' @keywords internal
+kl_pair_log_ <- function(p, q, epsilon = 1e-5) {
+  is_zero <- function(x) !is.na(x) & x == 0
+  ratio <- p / ifelse(is_zero(q), epsilon, q)
+  log_ratio <- rep(NaN, length(ratio))
+  positive <- !is.na(ratio) & ratio > 0
+  log_ratio[positive] <- log(ratio[positive])
+  terms <- p * log_ratio
+  terms[(is_zero(p) & is_zero(q)) | is_zero(ratio)] <- 0
+  Reduce(`+`, terms, 0)
+}
+
+
+#' Mean squared, root mean squared and mean absolute error (internal)
+#'
+#' @description Base-R replacements for `Metrics::mse()`, `Metrics::rmse()`
+#'   and `Metrics::mae()` (Metrics 0.1.4), introduced when the `Metrics`
+#'   dependency was dropped. Same formulas, same argument order, no `NA`
+#'   removal (an `NA` in either input gives `NA`), as in Metrics.
+#' @param actual Numeric vector of observed values.
+#' @param predicted Numeric vector of predicted values, same length.
+#' @return Numeric scalar.
+#' @keywords internal
+mse_ <- function(actual, predicted) mean((actual - predicted)^2)
+
+#' @rdname mse_
+#' @keywords internal
+rmse_ <- function(actual, predicted) sqrt(mse_(actual, predicted))
+
+#' @rdname mse_
+#' @keywords internal
+mae_ <- function(actual, predicted) mean(abs(actual - predicted))
 
 
 # =============================================================================

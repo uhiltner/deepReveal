@@ -27,6 +27,9 @@ Calculates the Kullback-Leibler (KL) divergence between true
 This function treats each row of the input matrices (`true_y`, `pred_y`)
   as a separate probability distribution. For each row, it calculates the
   KL divergence DKL(P || Q) and returns the mean of these values.
+  Before the divergence is computed, `smoothing_value` is added to every
+  class and each row is renormalised to sum to 1. The result is in nats
+  (natural logarithm).
 }
 \examples{
 # Identical distributions: KL ≈ 0

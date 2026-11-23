@@ -19,8 +19,6 @@ Imports:
     tibble,
     ggplot2,
     magrittr,
-    Metrics,
-    philentropy,
     RColorBrewer,
     readr,
     rlang,

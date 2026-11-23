@@ -2,7 +2,7 @@ library(deepReveal)
 
 # ==============================================================================
 # Tests for: kl_divergence_metric()
-# These tests require only the 'philentropy' package (no keras/Python needed).
+# These tests need base R only (no keras/Python needed).
 # ==============================================================================
 
 test_that("kl_divergence_metric returns a single numeric for identical distributions", {
@@ -46,6 +46,34 @@ test_that("kl_divergence_metric issues warning for negative values", {
   y_neg <- matrix(c(-1, 20, 30, 40), nrow = 1)
   y_pos <- matrix(c(10, 20, 30, 40), nrow = 1)
   expect_warning(kl_divergence_metric(y_neg, y_pos))
+})
+
+test_that("kl_divergence_metric equals the documented formula sum(P * log(P / Q)) in nats", {
+  # Pins the behaviour of the former philentropy::distance(unit = "log") call.
+  true_y <- matrix(c(100, 0, 0, 0), nrow = 1)
+  pred_y <- matrix(c(0, 0, 0, 100), nrow = 1)
+  p <- (true_y + 1e-9) / sum(true_y + 1e-9)
+  q <- (pred_y + 1e-9) / sum(pred_y + 1e-9)
+  expect_equal(kl_divergence_metric(true_y, pred_y), sum(p * log(p / q)),
+               tolerance = 1e-12)
+})
+
+test_that("kl_divergence_metric keeps the philentropy zero conventions without smoothing", {
+  # Classes: p = q (0), p > 0 & q = 0 (q -> epsilon 1e-5), p = 0 & q > 0 (0),
+  # p = q = 0 (0). Expected KL = 0.5 * log(0.5 / 1e-5).
+  true_y <- matrix(c(0.5, 0.5, 0, 0), nrow = 1)
+  pred_y <- matrix(c(0.5, 0, 0.5, 0), nrow = 1)
+  expect_equal(kl_divergence_metric(true_y, pred_y, smoothing_value = 0),
+               0.5 * log(0.5 / 1e-5), tolerance = 1e-12)
+})
+
+test_that("internal error helpers match the Metrics 0.1.4 formulas", {
+  a <- c(1, 2, 3, 4)
+  b <- c(1.5, 2, 2, 5)
+  expect_identical(deepReveal:::mse_(a, b), mean((a - b)^2))
+  expect_identical(deepReveal:::rmse_(a, b), sqrt(mean((a - b)^2)))
+  expect_identical(deepReveal:::mae_(a, b), mean(abs(a - b)))
+  expect_true(is.na(deepReveal:::rmse_(c(1, NA), c(1, 2))))
 })
 
 test_that("kl_divergence_metric accepts vector input (coerces to matrix)", {
