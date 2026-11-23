@@ -24,11 +24,6 @@ importFrom(RColorBrewer,
   brewer.pal,
   brewer.pal.info
 )
-importFrom(cowplot,
-  draw_label,
-  get_legend,
-  plot_grid
-)
 importFrom(dplyr,
   all_of,
   arrange,

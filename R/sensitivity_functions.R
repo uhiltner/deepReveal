@@ -1316,7 +1316,6 @@ generate_feature_set_prediction_plots <- function(
 #'
 #' @importFrom dplyr group_by summarize filter c_across all_of pull distinct left_join rename ends_with
 #' @importFrom ggplot2 ggplot aes theme_bw coord_fixed geom_point geom_abline geom_ribbon labs theme element_text scale_fill_manual geom_col annotate
-#' @importFrom cowplot plot_grid draw_label get_legend
 #' @importFrom stats cor var na.omit median setNames as.formula
 #' @importFrom tidyr pivot_longer
 #' @importFrom utils write.csv
