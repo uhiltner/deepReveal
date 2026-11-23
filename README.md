@@ -40,13 +40,17 @@ These functions require no Python/Keras environment and operate on stem size dis
 
 There are two ways to install the package.
 
-### From GitLab (Recommended)
+### From GitHub (Recommended)
 
-You can install the development version of `deepReveal` directly from GitLab using the `devtools` package.
+You can install the development version of `deepReveal` directly from GitHub using the `remotes` or the `pak` package.
 
 ```r
-# install.packages("devtools")
-devtools::install_gitlab("ites-fe/deepReveal")
+# install.packages("remotes")
+remotes::install_github("uhiltner/deepReveal")
+
+# or
+# install.packages("pak")
+pak::pak("uhiltner/deepReveal")
 ```
 
 ### From Local Source
@@ -126,20 +130,22 @@ compute_prediction_metrics(
 
 The archived v0.1.0 release is available on Zenodo:
 
-> Hiltner, U. (2025). deepReveal: A Framework for Sensitivity Analysis of Neural Networks (v0.1.0). Zenodo. https://doi.org/10.5281/zenodo.19607469
+> Hiltner, U. (2026). deepReveal: A Framework for Sensitivity Analysis of Neural Networks (v0.1.0). Zenodo. https://doi.org/10.5281/zenodo.19607469
 
 A BibTeX entry:
 
 ```bibtex
-@software{hiltner2025deepreveal,
+@software{hiltner2026deepreveal,
   title   = {{deepReveal}: A Framework for Sensitivity Analysis of Neural Networks},
   author  = {Hiltner, Ulrike},
-  year    = {2025},
+  year    = {2026},
   version = {0.1.0},
   doi     = {10.5281/zenodo.19607469},
   url     = {https://doi.org/10.5281/zenodo.19607469}
 }
 ```
+
+To cite the latest version, use the concept DOI [10.5281/zenodo.19607468](https://doi.org/10.5281/zenodo.19607468), which always resolves to the most recent release.
 
 The current development version is **0.2.0**. A new Zenodo release will accompany the corresponding manuscript publication.
 
