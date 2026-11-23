@@ -1,0 +1,33 @@
+# This file tells R CMD build which files to ignore when building the package.
+# Each line is a Perl regular expression matched against paths relative to the
+# package root.
+
+# RStudio project files and R session files
+^.*\.Rproj$
+^\.Rproj\.user$
+^\.Rhistory$
+^\.RData$
+
+# Git and continuous integration (GitHub Actions)
+^\.gitignore$
+^\.github$
+
+# Development helper scripts
+^anonymize_model_data\.R$
+^build_workflow\.R$
+^use_this_packages_4_description\.R$
+
+# Build and check artefacts
+^.*\.Rcheck$
+^.*\.tar\.gz$
+
+# Documentation and metadata files not needed in the final bundle
+^README\.md$
+^LICENSE\.md$
+^doc$
+^Meta$
+^docs$
+^paper\.
+
+# AI development environment
+^\.claude$

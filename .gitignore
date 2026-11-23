@@ -26,7 +26,6 @@ doc/
 !inst/doc/**
 
 # devtools and usethis files
-.Rbuildignore
 _pkgdown.yml
 pkgdown/
 
