@@ -33,10 +33,14 @@ test_that("stand_qmd returns correct QMD from N and BA", {
 })
 
 test_that("stand_basal_area computes correct BA from absolute SSD", {
-  ssd <- generate_ssd_weibull(c_shape = 2.5, N_target = 400, BA_target = 28)
-  ba  <- stand_basal_area(ssd)
-  expect_true(is.numeric(ba))
-  expect_equal(ba, 28, tolerance = 0.5)
+  # 10 stems/ha in the first class (midpoint 9.75 cm) and 2 in the open class
+  # (55 cm): BA = sum(n * pi / 4 * (d / 100)^2)
+  counts <- c(10, 0, 0, 0, 0, 0, 0, 0, 0, 2)
+  expected <- 10 * pi / 4 * 0.0975^2 + 2 * pi / 4 * 0.55^2
+  expect_lt(abs(stand_basal_area(counts) - expected), 1e-12)
+  # same formula with user-supplied midpoints
+  expect_lt(abs(stand_basal_area(c(1, 1), midpoints_cm = c(10, 20)) -
+                  pi / 4 * (0.1^2 + 0.2^2)), 1e-12)
 })
 
 # ==============================================================================
@@ -72,25 +76,29 @@ test_that("jsd_divergence returns positive value for different distributions", {
 # Tests for: SSD generators — N and BA conservation
 # ==============================================================================
 
-test_that("generate_ssd_weibull conserves N and BA within 0.5%", {
+# testthat tolerances are RELATIVE: expect_equal(x, 400, tolerance = 2) accepts
+# anything within 200 % (review finding C4). The generators conserve N and BA
+# exactly for feasible targets, so the checks below use absolute errors.
+
+test_that("generate_ssd_weibull conserves N and BA exactly (absolute error < 1e-8)", {
   ssd <- generate_ssd_weibull(c_shape = 2.5, N_target = 400, BA_target = 28)
   expect_length(ssd, 10)
-  expect_equal(sum(ssd), 400, tolerance = 2)
-  expect_equal(stand_basal_area(ssd), 28, tolerance = 0.14)
+  expect_lt(abs(sum(ssd) - 400), 1e-8)
+  expect_lt(abs(stand_basal_area(ssd) - 28), 1e-8)
 })
 
-test_that("generate_ssd_reverse_j conserves N and BA within 0.5%", {
+test_that("generate_ssd_reverse_j conserves N and BA exactly (absolute error < 1e-8)", {
   ssd <- generate_ssd_reverse_j(q = 1.3, N_target = 300, BA_target = 20)
   expect_length(ssd, 10)
-  expect_equal(sum(ssd), 300, tolerance = 1.5)
-  expect_equal(stand_basal_area(ssd), 20, tolerance = 0.10)
+  expect_lt(abs(sum(ssd) - 300), 1e-8)
+  expect_lt(abs(stand_basal_area(ssd) - 20), 1e-8)
 })
 
-test_that("generate_ssd_bimodal conserves N and BA within 0.5%", {
+test_that("generate_ssd_bimodal conserves N and BA exactly (absolute error < 1e-8)", {
   ssd <- generate_ssd_bimodal(r1 = 0.5, r2 = 1.5, N_target = 400, BA_target = 28)
   expect_length(ssd, 10)
-  expect_equal(sum(ssd), 400, tolerance = 2)
-  expect_equal(stand_basal_area(ssd), 28, tolerance = 0.14)
+  expect_lt(abs(sum(ssd) - 400), 1e-8)
+  expect_lt(abs(stand_basal_area(ssd) - 28), 1e-8)
 })
 
 test_that("generators return non-negative stem counts", {
@@ -108,8 +116,9 @@ test_that("classify_ssd returns a list with $category", {
   ssd <- generate_ssd_weibull(c_shape = 2.5, N_target = 400, BA_target = 28)
   result <- classify_ssd(ssd_abs = ssd, stem_number = 400)
   expect_true(is.list(result))
-  expect_true("category" %in% names(result))
-  expect_true(is.character(result$category))
+  expect_identical(names(result), c("category", "n_peaks", "spearman_rho",
+                                    "class1_prop", "secondary_peak_ratio"))
+  expect_true(result$category %in% c("Irregular", "Reverse-J", "Bimodal", "Unimodal"))
 })
 
 test_that("classify_ssd categorises a geometric-decay SSD as Reverse-J", {
@@ -119,9 +128,34 @@ test_that("classify_ssd categorises a geometric-decay SSD as Reverse-J", {
 })
 
 test_that("classify_ssd categorises a bimodal SSD correctly", {
-  ssd <- generate_ssd_bimodal(r1 = 0.5, r2 = 1.5, N_target = 400, BA_target = 28)
-  result <- classify_ssd(ssd_abs = ssd, stem_number = 400)
-  expect_true(result$category %in% c("Bimodal", "Unimodal", "Reverse-J", "Irregular"))
+  # documented two-cohort example (a fixed vector, so the test does not depend
+  # on the generators' shape, review finding C2 / Package C)
+  ssd <- c(50, 30, 10, 5, 20, 60, 40, 15, 5, 2)
+  result <- classify_ssd(ssd_abs = ssd, stem_number = 237)
+  expect_identical(result$category, "Bimodal")
+  expect_gte(result$n_peaks, 2L)
+  expect_gte(result$secondary_peak_ratio, 0.15)
+  # raising the threshold above the observed ratio removes the Bimodal call
+  higher <- classify_ssd(ssd, stem_number = 237,
+                         threshold_secondary = result$secondary_peak_ratio + 0.01)
+  expect_false(identical(higher$category, "Bimodal"))
+})
+
+test_that("classify_ssd categorises a single-cohort SSD as Unimodal", {
+  ssd <- c(5, 20, 60, 100, 60, 20, 5, 2, 1, 0)
+  result <- classify_ssd(ssd_abs = ssd, stem_number = 273)
+  expect_identical(result$category, "Unimodal")
+  expect_identical(result$n_peaks, 1L)
+})
+
+test_that("classify_ssd: first-class dominance and a flat SSD give Irregular", {
+  dom <- classify_ssd(c(95, 2, 1, 1, 1, 0, 0, 0, 0, 0), stem_number = 100)
+  expect_identical(dom$category, "Irregular")
+  expect_identical(dom$n_peaks, 1L)
+  expect_equal(dom$class1_prop, 0.95, tolerance = 1e-12)
+  flat <- classify_ssd(rep(10, 10), stem_number = 100)
+  expect_identical(flat$category, "Irregular")
+  expect_identical(flat$n_peaks, 0L)
 })
 
 test_that("classify_ssd classifies shares summing a hair below 1 like stem counts (C1, R-1)", {
@@ -165,7 +199,10 @@ test_that("classify_ssd decides sparsity from stem_number only, and an empty SSD
 test_that("classify_ssd with very few stems returns Irregular", {
   ssd <- c(5, 3, 1, 0, 1, 0, 0, 0, 0, 0)
   result <- classify_ssd(ssd_abs = ssd, stem_number = 10)
-  expect_true(result$category %in% c("Irregular", "Reverse-J", "Unimodal", "Bimodal"))
+  expect_identical(result$category, "Irregular")
+  expect_true(is.na(result$n_peaks))
+  # the limit is strict: stem_number == sparse_limit is not sparse
+  expect_false(is.na(classify_ssd(ssd, stem_number = 10, sparse_limit = 10)$n_peaks))
 })
 
 # ==============================================================================
@@ -184,9 +221,23 @@ test_that("compute_prediction_metrics: perfect prediction gives KL≈0, JSD≈0,
   true_abs <- generate_ssd_weibull(c_shape = 2.5, N_target = 400, BA_target = 28)
   pred_rel <- true_abs / sum(true_abs)
   m <- compute_prediction_metrics(true_abs = true_abs, pred_rel = pred_rel, N_total = 400)
-  expect_lt(m$kl,  0.01)
-  expect_lt(m$jsd, 0.01)
-  expect_gt(m$r2,  0.99)
+  expect_lt(abs(m$kl),  1e-12)
+  expect_lt(abs(m$jsd), 1e-12)
+  expect_lt(abs(m$r2 - 1), 1e-12)
+  expect_lt(m$rmse, 1e-10)
+})
+
+test_that("compute_prediction_metrics equals the documented formulas", {
+  obs  <- c(400, 200, 100, 50, 20, 10, 5, 2, 1, 0)
+  pred <- c(0.52, 0.25, 0.11, 0.05, 0.025, 0.015, 0.01, 0.005, 0.003, 0.002)
+  m <- compute_prediction_metrics(obs, pred, N_total = 788)
+  p <- (obs / 788 + 1e-9) / sum(obs / 788 + 1e-9)
+  q <- (pred + 1e-9) / sum(pred + 1e-9)
+  expect_equal(m$kl, sum(p * log(p / q)), tolerance = 1e-12)
+  expect_equal(m$jsd, jsd_divergence(obs / 788, pred), tolerance = 1e-12)
+  expect_equal(m$rmse, sqrt(mean((obs - pred * 788)^2)), tolerance = 1e-12)
+  expect_equal(m$r2, 1 - sum((obs - pred * 788)^2) / sum((obs - mean(obs))^2),
+               tolerance = 1e-12)
 })
 
 test_that("compute_prediction_metrics: different shape gives positive KL and JSD", {
