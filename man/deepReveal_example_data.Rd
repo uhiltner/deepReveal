@@ -38,7 +38,7 @@ A small, anonymized subset of the data used in Hiltner et al.
 }
 \details{
 This dataset is derived from the Swiss Experimental Forest Management
-  (EFM) network. It contains a sample of 30 plots and includes data splits
+  (EFM) network. It contains a sample of 50 plots and includes data splits
   for training, validation, and testing, as well as metadata about the input
   and target features used for the benchmark NN model. All numeric values have
   been slightly modified with random noise to ensure full anonymization.
