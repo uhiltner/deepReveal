@@ -1827,8 +1827,15 @@ compile_fit_predict_nn <- function(train_data,
 #'   class and each row is renormalised to sum to 1. The result is in nats
 #'   (natural logarithm).
 #'
-#' @param true_y A numeric matrix of non-negative true target values.
-#' @param pred_y A numeric matrix of non-negative predicted target values.
+#'   \strong{Input shapes.} A matrix or data frame holds one distribution per
+#'   row. A plain numeric vector is one distribution (a one-row matrix), so
+#'   `kl_divergence_metric(p, q)` for two vectors gives the KL of `p` and `q`.
+#'
+#' @param true_y A numeric matrix or data frame of non-negative true target
+#'   values, one distribution per row, or a numeric vector (one distribution).
+#' @param pred_y A numeric matrix or data frame of non-negative predicted
+#'   target values, same dimensions as `true_y`, or a numeric vector of the
+#'   same length.
 #' @param smoothing_value A small positive constant added to all values before
 #'   normalization. Defaults to `1e-9`.
 #'
@@ -1844,6 +1851,9 @@ compile_fit_predict_nn <- function(train_data,
 #' pred_y <- matrix(c(  0,   0,  0, 100), nrow = 1)
 #' kl_divergence_metric(true_y, pred_y)
 #'
+#' # Two plain vectors are one distribution each: same result as above
+#' kl_divergence_metric(c(100, 0, 0, 0), c(0, 0, 0, 100))
+#'
 #' # Use as metric_function in PFI (ADR-001 canonical metric):
 #' # permutation_feature_importance(...,
 #' #   metric_function  = kl_divergence_metric,
@@ -1857,8 +1867,15 @@ kl_divergence_metric <- function(true_y, pred_y, smoothing_value = 1e-9) {
   }
 
   # --- 1. Ensure inputs are matrices ---
-  if (!is.matrix(true_y)) true_y <- as.matrix(true_y)
-  if (!is.matrix(pred_y)) pred_y <- as.matrix(pred_y)
+  # A plain vector is ONE distribution, i.e. one row. as.matrix() would make
+  # it a column, so that every class became its own one-class distribution
+  # and the KL was always 0 (review finding C3). Data frames and matrices are
+  # converted as before.
+  as_row_matrix <- function(x) {
+    if (is.null(dim(x))) matrix(x, nrow = min(1L, length(x))) else as.matrix(x)
+  }
+  true_y <- as_row_matrix(true_y)
+  pred_y <- as_row_matrix(pred_y)
 
   if (ncol(true_y) != ncol(pred_y) || nrow(true_y) != nrow(pred_y)) {
     stop(paste0("Dimensions of true_y (", nrow(true_y), "x", ncol(true_y),

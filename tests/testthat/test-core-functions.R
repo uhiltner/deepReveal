@@ -89,6 +89,35 @@ test_that("kl_divergence_metric accepts vector input (coerces to matrix)", {
 #  a Python environment.)
 # ==============================================================================
 
+test_that("kl_divergence_metric: two different plain vectors give the KL of the pair (C3)", {
+  p <- c(1, 0, 0, 0)
+  q <- c(0, 0, 0, 1)
+  kl_vec <- kl_divergence_metric(p, q)
+  kl_mat <- kl_divergence_metric(matrix(p, nrow = 1), matrix(q, nrow = 1))
+  expect_gt(kl_vec, 20)                 # 20.72 nats, not 0
+  expect_identical(kl_vec, kl_mat)
+  # a vector paired with a one-row matrix is the same comparison
+  expect_identical(kl_divergence_metric(p, matrix(q, nrow = 1)), kl_mat)
+  # documented formula, smoothing 1e-9
+  ps <- (p + 1e-9) / sum(p + 1e-9)
+  qs <- (q + 1e-9) / sum(q + 1e-9)
+  expect_equal(kl_vec, sum(ps * log(ps / qs)), tolerance = 1e-12)
+  # vectors of different length are a dimension mismatch
+  expect_error(kl_divergence_metric(p, c(q, 0)), "Dimensions")
+})
+
+test_that("kl_divergence_metric: data frames are still one distribution per row", {
+  true_y <- matrix(c(10, 20, 30, 40, 5, 50, 5, 40), nrow = 2, byrow = TRUE)
+  pred_y <- matrix(c(10, 22, 28, 40, 6, 49, 5, 40), nrow = 2, byrow = TRUE)
+  expect_identical(
+    kl_divergence_metric(as.data.frame(true_y), as.data.frame(pred_y)),
+    kl_divergence_metric(true_y, pred_y)
+  )
+  # a one-column data frame stays n one-class distributions (KL 0), as before
+  expect_identical(kl_divergence_metric(data.frame(a = c(1, 2)),
+                                        data.frame(a = c(3, 4))), 0)
+})
+
 test_that("permutation_feature_importance errors when metric_function is missing", {
   expect_error(
     permutation_feature_importance(

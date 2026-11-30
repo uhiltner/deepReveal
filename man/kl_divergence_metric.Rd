@@ -7,9 +7,12 @@
 kl_divergence_metric(true_y, pred_y, smoothing_value = 1e-09)
 }
 \arguments{
-\item{true_y}{A numeric matrix of non-negative true target values.}
+\item{true_y}{A numeric matrix or data frame of non-negative true target
+values, one distribution per row, or a numeric vector (one distribution).}
 
-\item{pred_y}{A numeric matrix of non-negative predicted target values.}
+\item{pred_y}{A numeric matrix or data frame of non-negative predicted
+target values, same dimensions as `true_y`, or a numeric vector of the
+same length.}
 
 \item{smoothing_value}{A small positive constant added to all values before
 normalization. Defaults to `1e-9`.}
@@ -30,6 +33,10 @@ This function treats each row of the input matrices (`true_y`, `pred_y`)
   Before the divergence is computed, `smoothing_value` is added to every
   class and each row is renormalised to sum to 1. The result is in nats
   (natural logarithm).
+
+  \strong{Input shapes.} A matrix or data frame holds one distribution per
+  row. A plain numeric vector is one distribution (a one-row matrix), so
+  `kl_divergence_metric(p, q)` for two vectors gives the KL of `p` and `q`.
 }
 \examples{
 # Identical distributions: KL ≈ 0
@@ -40,6 +47,9 @@ kl_divergence_metric(y, y)
 true_y <- matrix(c(100,   0,  0,  0), nrow = 1)
 pred_y <- matrix(c(  0,   0,  0, 100), nrow = 1)
 kl_divergence_metric(true_y, pred_y)
+
+# Two plain vectors are one distribution each: same result as above
+kl_divergence_metric(c(100, 0, 0, 0), c(0, 0, 0, 100))
 
 # Use as metric_function in PFI (ADR-001 canonical metric):
 # permutation_feature_importance(...,
