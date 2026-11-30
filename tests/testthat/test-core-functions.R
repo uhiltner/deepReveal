@@ -116,6 +116,34 @@ test_that("kl_divergence_metric: two different plain vectors give the KL of the 
   expect_error(kl_divergence_metric(p, c(q, 0)), "Dimensions")
 })
 
+test_that("kl_divergence_metric computes KL(observed P || predicted Q), not the reverse (M-1)", {
+  # Asymmetric pair: KL(P || Q) != KL(Q || P). Hand-computed reference in nats,
+  # sum(P * log(P / Q)) = 0.7 log(3.5) + 0.2 log(2/3) + 0.1 log(0.2) = 0.6348973;
+  # the reverse direction is 0.6758059. Smoothing 1e-9 shifts these by < 1e-8.
+  P <- c(0.7, 0.2, 0.1)
+  Q <- c(0.2, 0.3, 0.5)
+  kl_pq <- 0.7 * log(0.7 / 0.2) + 0.2 * log(0.2 / 0.3) + 0.1 * log(0.1 / 0.5)
+  kl_qp <- 0.2 * log(0.2 / 0.7) + 0.3 * log(0.3 / 0.2) + 0.5 * log(0.5 / 0.1)
+  expect_equal(kl_pq, 0.6348973, tolerance = 1e-7)
+  expect_equal(kl_qp, 0.6758059, tolerance = 1e-7)
+  # plain-vector path
+  expect_lt(abs(kl_divergence_metric(P, Q) - kl_pq), 1e-8)
+  expect_gt(abs(kl_divergence_metric(P, Q) - kl_qp), 0.04)
+  # matrix path (two rows: the pair and its reverse, so the mean is checked too)
+  Pm <- rbind(P, Q)
+  Qm <- rbind(Q, P)
+  expect_lt(abs(kl_divergence_metric(Pm[1, , drop = FALSE], Qm[1, , drop = FALSE]) - kl_pq), 1e-8)
+  expect_lt(abs(kl_divergence_metric(Pm, Qm) - (kl_pq + kl_qp) / 2), 1e-8)
+  # data-frame path
+  expect_lt(abs(kl_divergence_metric(data.frame(t(P)), data.frame(t(Q))) - kl_pq), 1e-8)
+  expect_gt(abs(kl_divergence_metric(data.frame(t(P)), data.frame(t(Q))) - kl_qp), 0.04)
+  # exact formula with the documented smoothing, and the reversed call differs
+  ps <- (P + 1e-9) / sum(P + 1e-9)
+  qs <- (Q + 1e-9) / sum(Q + 1e-9)
+  expect_equal(kl_divergence_metric(P, Q), sum(ps * log(ps / qs)), tolerance = 1e-12)
+  expect_gt(abs(kl_divergence_metric(P, Q) - kl_divergence_metric(Q, P)), 0.04)
+})
+
 test_that("kl_divergence_metric: data frames are still one distribution per row", {
   true_y <- matrix(c(10, 20, 30, 40, 5, 50, 5, 40), nrow = 2, byrow = TRUE)
   pred_y <- matrix(c(10, 22, 28, 40, 6, 49, 5, 40), nrow = 2, byrow = TRUE)
