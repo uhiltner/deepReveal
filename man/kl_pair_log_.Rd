@@ -14,22 +14,31 @@ kl_pair_log_(p, q, epsilon = 1e-05)
 \item{epsilon}{Numeric. Replacement for `q = 0`. Default `1e-5`.}
 }
 \value{
-Numeric scalar: KL(P || Q) in nats.
+Numeric scalar: KL(P || Q) in nats; `NaN` for an `NA` input or a
+  negative ratio.
 }
 \description{
 Base-R replacement for
   `philentropy::distance(rbind(p, q), method = "kullback-leibler", unit = "log")`
   (philentropy >= 0.10.0), introduced when the `philentropy` dependency was
-  dropped. It reproduces that call term by term, so [kl_divergence_metric()]
-  returns the same numbers as before:
+  dropped. For inputs without missing values it reproduces that call term
+  by term, so [kl_divergence_metric()] returns the same numbers as before:
   \itemize{
     \item a class with `p = 0` and `q = 0` contributes 0;
     \item `q = 0` is replaced by `epsilon` (philentropy default `1e-5`);
     \item a class with `p / q = 0` contributes 0;
-    \item `NA` inputs and negative ratios give `NaN` (no error, no warning);
+    \item negative ratios give `NaN` (no error, no warning);
     \item terms are added one after the other in double precision, as in
       philentropy's C++ loop (`sum()` would accumulate in long double).
   }
+  One difference: for an `NA` input this helper returns `NaN`, where
+  philentropy returned `NA`. [kl_divergence_metric()] treats `NA` and
+  `NaN` alike (the row is dropped from the mean with a warning), so its
+  result is the same either way.
   No renormalisation or smoothing happens here; the caller does that.
+}
+\examples{
+deepReveal:::kl_pair_log_(c(0.5, 0.5, 0, 0), c(0.5, 0, 0.5, 0))  # 0.5 * log(0.5 / 1e-5)
+deepReveal:::kl_pair_log_(c(0.5, NA), c(0.5, 0.5))                # NaN
 }
 \keyword{internal}

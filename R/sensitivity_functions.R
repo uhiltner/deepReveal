@@ -1831,15 +1831,38 @@ compile_fit_predict_nn <- function(train_data,
 #'   row. A plain numeric vector is one distribution (a one-row matrix), so
 #'   `kl_divergence_metric(p, q)` for two vectors gives the KL of `p` and `q`.
 #'
+#'   \strong{Smoothing constant.} The default `smoothing_value = 1e-9` follows
+#'   ADR-001. The permutation feature importance of the NN-FFS paper (Hiltner
+#'   et al., in review) used a smoothing constant of `1e-6`; pass
+#'   `smoothing_value = 1e-6` to reproduce those numbers.
+#'
+#'   \strong{Missing values, all-zero rows (row policy).} A row whose KL
+#'   cannot be computed is dropped from the mean, and a warning gives the
+#'   number of dropped rows. This applies to
+#'   \itemize{
+#'     \item rows with a missing value (`NA` or `NaN`) in `true_y` or
+#'       `pred_y`, in any class;
+#'     \item rows without missing values whose KL is undefined, for example an
+#'       all-zero row with `smoothing_value = 0` (0 / 0 when the row is
+#'       renormalised), a row with infinite values, or a row where a negative
+#'       value makes the ratio P / Q negative.
+#'   }
+#'   All other rows are averaged. If no row can be computed, the result is
+#'   `NaN` (with the warning); an input with zero rows gives `NA`. Negative
+#'   values also give their own warning.
+#'
 #' @param true_y A numeric matrix or data frame of non-negative true target
 #'   values, one distribution per row, or a numeric vector (one distribution).
 #' @param pred_y A numeric matrix or data frame of non-negative predicted
 #'   target values, same dimensions as `true_y`, or a numeric vector of the
 #'   same length.
-#' @param smoothing_value A small positive constant added to all values before
-#'   normalization. Defaults to `1e-9`.
+#' @param smoothing_value A small non-negative constant added to all values
+#'   before normalization. Defaults to `1e-9` (ADR-001); see Details for the
+#'   value `1e-6` used in the NN-FFS paper.
 #'
-#' @return A single numeric value representing the mean KL divergence.
+#' @return A single numeric value: the mean KL divergence (nats) over the rows
+#'   that could be computed. `NaN` if no row could be computed, `NA` for an
+#'   input with zero rows.
 #'
 #' @examples
 #' # Identical distributions: KL ≈ 0
@@ -1853,6 +1876,14 @@ compile_fit_predict_nn <- function(train_data,
 #'
 #' # Two plain vectors are one distribution each: same result as above
 #' kl_divergence_metric(c(100, 0, 0, 0), c(0, 0, 0, 100))
+#'
+#' # Smoothing constant of the NN-FFS paper's permutation feature importance
+#' kl_divergence_metric(true_y, pred_y, smoothing_value = 1e-6)
+#'
+#' # A row with a missing value is dropped from the mean, with a warning
+#' obs <- rbind(c(10, 20, 30, 40), c(5, NA, 5, 40))
+#' prd <- rbind(c(12, 18, 30, 40), c(6, 49,  5, 40))
+#' kl_divergence_metric(obs, prd)  # mean over row 1 only
 #'
 #' # Use as metric_function in PFI (ADR-001 canonical metric):
 #' # permutation_feature_importance(...,
@@ -1904,7 +1935,20 @@ kl_divergence_metric <- function(true_y, pred_y, smoothing_value = 1e-9) {
 
   }, FUN.VALUE = numeric(1))
 
-  # --- 3. Return the mean of the KL divergences ---
+  # --- 3. Drop rows whose KL is undefined, with a warning (decision B-1 (a)) ---
+  dropped <- is.na(kl_divergences_per_row)   # NA and NaN alike
+  if (any(dropped)) {
+    has_missing <- rowSums(is.na(true_y)) > 0 | rowSums(is.na(pred_y)) > 0
+    n_missing   <- sum(dropped & has_missing)
+    n_undefined <- sum(dropped & !has_missing)
+    warning(sprintf(paste0(
+      "kl_divergence_metric(): %d of %d rows dropped from the mean ",
+      "(%d with missing values (NA/NaN), %d whose KL is undefined, e.g. an ",
+      "all-zero row with smoothing_value = 0)."),
+      sum(dropped), length(dropped), n_missing, n_undefined), call. = FALSE)
+  }
+
+  # --- 4. Return the mean of the KL divergences ---
   mean_kl <- mean(kl_divergences_per_row, na.rm = TRUE)
 
   return(mean_kl)
@@ -1916,21 +1960,29 @@ kl_divergence_metric <- function(true_y, pred_y, smoothing_value = 1e-9) {
 #' @description Base-R replacement for
 #'   `philentropy::distance(rbind(p, q), method = "kullback-leibler", unit = "log")`
 #'   (philentropy >= 0.10.0), introduced when the `philentropy` dependency was
-#'   dropped. It reproduces that call term by term, so [kl_divergence_metric()]
-#'   returns the same numbers as before:
+#'   dropped. For inputs without missing values it reproduces that call term
+#'   by term, so [kl_divergence_metric()] returns the same numbers as before:
 #'   \itemize{
 #'     \item a class with `p = 0` and `q = 0` contributes 0;
 #'     \item `q = 0` is replaced by `epsilon` (philentropy default `1e-5`);
 #'     \item a class with `p / q = 0` contributes 0;
-#'     \item `NA` inputs and negative ratios give `NaN` (no error, no warning);
+#'     \item negative ratios give `NaN` (no error, no warning);
 #'     \item terms are added one after the other in double precision, as in
 #'       philentropy's C++ loop (`sum()` would accumulate in long double).
 #'   }
+#'   One difference: for an `NA` input this helper returns `NaN`, where
+#'   philentropy returned `NA`. [kl_divergence_metric()] treats `NA` and
+#'   `NaN` alike (the row is dropped from the mean with a warning), so its
+#'   result is the same either way.
 #'   No renormalisation or smoothing happens here; the caller does that.
 #' @param p Numeric vector. Reference distribution P.
 #' @param q Numeric vector. Comparison distribution Q, same length as `p`.
 #' @param epsilon Numeric. Replacement for `q = 0`. Default `1e-5`.
-#' @return Numeric scalar: KL(P || Q) in nats.
+#' @return Numeric scalar: KL(P || Q) in nats; `NaN` for an `NA` input or a
+#'   negative ratio.
+#' @examples
+#' deepReveal:::kl_pair_log_(c(0.5, 0.5, 0, 0), c(0.5, 0, 0.5, 0))  # 0.5 * log(0.5 / 1e-5)
+#' deepReveal:::kl_pair_log_(c(0.5, NA), c(0.5, 0.5))                # NaN
 #' @keywords internal
 kl_pair_log_ <- function(p, q, epsilon = 1e-5) {
   is_zero <- function(x) !is.na(x) & x == 0

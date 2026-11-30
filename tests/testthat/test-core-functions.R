@@ -1,5 +1,16 @@
 library(deepReveal)
 
+# Evaluate expr and collect all warning messages (works under testthat
+# editions 2 and 3, also when more than one warning is raised).
+collect_warnings <- function(expr) {
+  msgs  <- character()
+  value <- withCallingHandlers(expr, warning = function(w) {
+    msgs <<- c(msgs, conditionMessage(w))
+    invokeRestart("muffleWarning")
+  })
+  list(value = value, warnings = msgs)
+}
+
 # ==============================================================================
 # Tests for: kl_divergence_metric()
 # These tests need base R only (no keras/Python needed).
@@ -45,7 +56,12 @@ test_that("kl_divergence_metric handles matrix input with multiple rows", {
 test_that("kl_divergence_metric issues warning for negative values", {
   y_neg <- matrix(c(-1, 20, 30, 40), nrow = 1)
   y_pos <- matrix(c(10, 20, 30, 40), nrow = 1)
-  expect_warning(kl_divergence_metric(y_neg, y_pos))
+  res <- collect_warnings(kl_divergence_metric(y_neg, y_pos))
+  expect_true(any(grepl("negative numbers", res$warnings)))
+  # the negative class makes P / Q negative, so the row's KL is undefined and
+  # the row is dropped (row policy, B-1)
+  expect_true(any(grepl("1 of 1 rows dropped", res$warnings)))
+  expect_true(is.nan(res$value))
 })
 
 test_that("kl_divergence_metric equals the documented formula sum(P * log(P / Q)) in nats", {
@@ -83,12 +99,6 @@ test_that("kl_divergence_metric accepts vector input (coerces to matrix)", {
   expect_lt(result, 0.01)
 })
 
-# ==============================================================================
-# Tests for: permutation_feature_importance() — input validation only
-# (No keras model loading; tests only the guard clauses that do not require
-#  a Python environment.)
-# ==============================================================================
-
 test_that("kl_divergence_metric: two different plain vectors give the KL of the pair (C3)", {
   p <- c(1, 0, 0, 0)
   q <- c(0, 0, 0, 1)
@@ -117,6 +127,60 @@ test_that("kl_divergence_metric: data frames are still one distribution per row"
   expect_identical(kl_divergence_metric(data.frame(a = c(1, 2)),
                                         data.frame(a = c(3, 4))), 0)
 })
+
+test_that("kl_divergence_metric drops rows with missing values with a warning giving the count (B-1 a)", {
+  obs <- rbind(c(10, 20, 30, 40), c(5, NA, 5, 40), c(5, 50, 5, 40))
+  prd <- rbind(c(12, 18, 30, 40), c(6, 49, 5, 40), c(6, 49, NaN, 40))
+  res <- collect_warnings(kl_divergence_metric(obs, prd))
+  expect_length(res$warnings, 1)
+  expect_match(res$warnings, "2 of 3 rows dropped", fixed = TRUE)
+  expect_match(res$warnings, "2 with missing values", fixed = TRUE)
+  # the mean is over the complete row only
+  expect_identical(res$value,
+                   kl_divergence_metric(obs[1, , drop = FALSE], prd[1, , drop = FALSE]))
+})
+
+test_that("kl_divergence_metric: all-zero rows with smoothing 0 are dropped with the same warning (J-36 b)", {
+  obs <- rbind(c(0.5, 0.5, 0, 0), c(0, 0, 0, 0))
+  prd <- rbind(c(0.5, 0, 0.5, 0), c(0.2, 0.3, 0.5, 0))
+  res <- collect_warnings(kl_divergence_metric(obs, prd, smoothing_value = 0))
+  expect_length(res$warnings, 1)
+  expect_match(res$warnings, "1 of 2 rows dropped", fixed = TRUE)
+  expect_match(res$warnings, "0 with missing values (NA/NaN), 1 whose KL is undefined",
+               fixed = TRUE)
+  expect_equal(res$value, 0.5 * log(0.5 / 1e-5), tolerance = 1e-12)
+  # with the default smoothing the all-zero row is uniform and is kept
+  res_default <- collect_warnings(kl_divergence_metric(obs, prd))
+  expect_length(res_default$warnings, 0)
+})
+
+test_that("kl_divergence_metric: no computable row gives NaN with a warning; complete input gives no warning", {
+  res <- collect_warnings(kl_divergence_metric(matrix(NA_real_, 2, 3),
+                                               matrix(1, 2, 3)))
+  expect_true(is.nan(res$value))
+  expect_match(res$warnings, "2 of 2 rows dropped", fixed = TRUE)
+  ok <- collect_warnings(kl_divergence_metric(matrix(1:8, 2), matrix(8:1, 2)))
+  expect_length(ok$warnings, 0)
+  expect_true(is.finite(ok$value))
+})
+
+test_that("kl_divergence_metric with smoothing_value = 1e-6 (NN-FFS paper PFI) equals the formula", {
+  true_y <- matrix(c(100, 0, 0, 0), nrow = 1)
+  pred_y <- matrix(c(0, 0, 0, 100), nrow = 1)
+  p <- (true_y + 1e-6) / sum(true_y + 1e-6)
+  q <- (pred_y + 1e-6) / sum(pred_y + 1e-6)
+  expect_equal(kl_divergence_metric(true_y, pred_y, smoothing_value = 1e-6),
+               sum(p * log(p / q)), tolerance = 1e-12)
+  # the default (1e-9) gives a different, larger value
+  expect_gt(kl_divergence_metric(true_y, pred_y),
+            kl_divergence_metric(true_y, pred_y, smoothing_value = 1e-6))
+})
+
+# ==============================================================================
+# Tests for: permutation_feature_importance() — input validation only
+# (No keras model loading; tests only the guard clauses that do not require
+#  a Python environment.)
+# ==============================================================================
 
 test_that("permutation_feature_importance errors when metric_function is missing", {
   expect_error(

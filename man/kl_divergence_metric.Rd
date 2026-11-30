@@ -14,11 +14,14 @@ values, one distribution per row, or a numeric vector (one distribution).}
 target values, same dimensions as `true_y`, or a numeric vector of the
 same length.}
 
-\item{smoothing_value}{A small positive constant added to all values before
-normalization. Defaults to `1e-9`.}
+\item{smoothing_value}{A small non-negative constant added to all values
+before normalization. Defaults to `1e-9` (ADR-001); see Details for the
+value `1e-6` used in the NN-FFS paper.}
 }
 \value{
-A single numeric value representing the mean KL divergence.
+A single numeric value: the mean KL divergence (nats) over the rows
+  that could be computed. `NaN` if no row could be computed, `NA` for an
+  input with zero rows.
 }
 \description{
 Calculates the Kullback-Leibler (KL) divergence between true
@@ -37,6 +40,26 @@ This function treats each row of the input matrices (`true_y`, `pred_y`)
   \strong{Input shapes.} A matrix or data frame holds one distribution per
   row. A plain numeric vector is one distribution (a one-row matrix), so
   `kl_divergence_metric(p, q)` for two vectors gives the KL of `p` and `q`.
+
+  \strong{Smoothing constant.} The default `smoothing_value = 1e-9` follows
+  ADR-001. The permutation feature importance of the NN-FFS paper (Hiltner
+  et al., in review) used a smoothing constant of `1e-6`; pass
+  `smoothing_value = 1e-6` to reproduce those numbers.
+
+  \strong{Missing values, all-zero rows (row policy).} A row whose KL
+  cannot be computed is dropped from the mean, and a warning gives the
+  number of dropped rows. This applies to
+  \itemize{
+    \item rows with a missing value (`NA` or `NaN`) in `true_y` or
+      `pred_y`, in any class;
+    \item rows without missing values whose KL is undefined, for example an
+      all-zero row with `smoothing_value = 0` (0 / 0 when the row is
+      renormalised), a row with infinite values, or a row where a negative
+      value makes the ratio P / Q negative.
+  }
+  All other rows are averaged. If no row can be computed, the result is
+  `NaN` (with the warning); an input with zero rows gives `NA`. Negative
+  values also give their own warning.
 }
 \examples{
 # Identical distributions: KL ≈ 0
@@ -50,6 +73,14 @@ kl_divergence_metric(true_y, pred_y)
 
 # Two plain vectors are one distribution each: same result as above
 kl_divergence_metric(c(100, 0, 0, 0), c(0, 0, 0, 100))
+
+# Smoothing constant of the NN-FFS paper's permutation feature importance
+kl_divergence_metric(true_y, pred_y, smoothing_value = 1e-6)
+
+# A row with a missing value is dropped from the mean, with a warning
+obs <- rbind(c(10, 20, 30, 40), c(5, NA, 5, 40))
+prd <- rbind(c(12, 18, 30, 40), c(6, 49,  5, 40))
+kl_divergence_metric(obs, prd)  # mean over row 1 only
 
 # Use as metric_function in PFI (ADR-001 canonical metric):
 # permutation_feature_importance(...,
