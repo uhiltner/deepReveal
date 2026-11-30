@@ -199,7 +199,41 @@ test_that("compute_prediction_metrics: different shape gives positive KL and JSD
   expect_gte(m$rmse, 0)
 })
 
-test_that("compute_prediction_metrics returns NA row when N_total < 1", {
+test_that("compute_prediction_metrics accepts observed shares summing a hair below 1 (C1, R-1)", {
+  counts <- c(400, 200, 100, 50, 20, 10, 5, 2, 1, 0)
+  pred   <- c(0.52, 0.25, 0.11, 0.05, 0.025, 0.015, 0.01, 0.005, 0.003, 0.002)
+  shares <- counts / sum(counts) * (1 - 1e-7)   # float32-like sum
+  m_sh <- compute_prediction_metrics(shares, pred)
+  m_ct <- compute_prediction_metrics(counts, pred)
+  expect_false(anyNA(unlist(m_sh)))
+  # KL, JSD and R2 do not depend on the scale; RMSE scales with N_total
+  expect_equal(m_sh$kl,  m_ct$kl,  tolerance = 1e-10)
+  expect_equal(m_sh$jsd, m_ct$jsd, tolerance = 1e-10)
+  expect_equal(m_sh$r2,  m_ct$r2,  tolerance = 1e-10)
+  expect_equal(m_sh$rmse * sum(counts) / (1 - 1e-7), m_ct$rmse, tolerance = 1e-10)
+})
+
+test_that("compute_prediction_metrics: shares on the bundled test data give no NA rows (C1)", {
+  data("deepReveal_example_data", package = "deepReveal")
+  obj   <- deepReveal_example_data
+  obs   <- as.matrix(obj$test_data[, obj$target_features])
+  preds <- as.matrix(obj$top_model_predictions[, paste0(obj$target_features, "_pred")])
+  kl <- vapply(seq_len(nrow(obs)), function(i)
+    compute_prediction_metrics(obs[i, ], preds[i, ])$kl, numeric(1))
+  expect_false(anyNA(kl))
+})
+
+test_that("compute_prediction_metrics returns NA row when N_total <= 0 or NA", {
+  true_abs <- c(0.1, 0.2, 0.3, 0.2, 0.1, 0.05, 0.02, 0.01, 0.01, 0.01)
+  m_na <- compute_prediction_metrics(true_abs, true_abs, N_total = NA)
+  expect_true(all(is.na(unlist(m_na))))
+  m_neg <- compute_prediction_metrics(true_abs, true_abs, N_total = -1)
+  expect_true(all(is.na(unlist(m_neg))))
+  m_empty <- compute_prediction_metrics(rep(0, 10), true_abs)
+  expect_true(all(is.na(unlist(m_empty))))
+})
+
+test_that("compute_prediction_metrics returns NA row when N_total = 0", {
   true_abs <- c(0.1, 0.2, 0.3, 0.2, 0.1, 0.05, 0.02, 0.01, 0.01, 0.01)
   pred_rel <- true_abs / sum(true_abs)
   m <- compute_prediction_metrics(true_abs = true_abs, pred_rel = pred_rel, N_total = 0)

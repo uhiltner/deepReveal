@@ -7,9 +7,9 @@
 compute_prediction_metrics(true_abs, pred_rel, N_total = sum(true_abs))
 }
 \arguments{
-\item{true_abs}{Numeric vector. Observed absolute stem counts per DBH class
-(stems/ha or any consistent scale; inputs are renormalised internally for
-KL and JSD).}
+\item{true_abs}{Numeric vector. Observed stem counts per DBH class
+(stems/ha or any consistent scale) or observed class shares (see
+Details); renormalised internally for KL and JSD.}
 
 \item{pred_rel}{Numeric vector. Predicted relative SSD (e.g. one row from a
 model output matrix), same length as `true_abs`. Need not sum exactly to 1;
@@ -17,7 +17,7 @@ KL and JSD renormalise internally.}
 
 \item{N_total}{Numeric scalar. Total stand stem density used to convert
 `pred_rel` to absolute counts for RMSE and R-squared. Defaults to
-`sum(true_abs)`.}
+`sum(true_abs)` (about 1 when `true_abs` holds shares). Must be positive.}
 }
 \value{
 A one-row [tibble::tibble()] with columns:
@@ -28,7 +28,8 @@ A one-row [tibble::tibble()] with columns:
     \item{r2}{R-squared of absolute stem counts (NA if observed variance
       is zero).}
   }
-  Returns a row of NA values if `N_total < 1`.
+  Returns a row of NA values if `N_total` is `NA` or not positive
+  (`N_total <= 0`, an empty stand).
 }
 \description{
 Evaluates KL divergence, Jensen-Shannon divergence, RMSE, and
@@ -39,12 +40,25 @@ Evaluates KL divergence, Jensen-Shannon divergence, RMSE, and
   The predicted relative SSD is converted to absolute counts using
   `N_total` before computing RMSE and R-squared; KL and JSD receive the
   normalised distributions.
+
+  \strong{Stem counts or class shares.} `true_abs` can hold stem counts or
+  class shares (proportions). With shares and the default
+  `N_total = sum(true_abs)`, a sum slightly below 1 (float32 rounding) is
+  accepted, and RMSE and R-squared are then on the share scale. RMSE and
+  R-squared compare `true_abs` with `pred_rel * N_total`, so `true_abs`
+  must be on the scale of `N_total`: stem counts together with the stand's
+  stem density, or shares together with the default. KL and JSD do not
+  depend on the scale.
 }
 \examples{
 obs  <- c(400, 200, 100, 50, 20, 10, 5, 2, 1, 0)
 pred <- c(0.52, 0.25, 0.11, 0.05, 0.025, 0.015,
           0.01, 0.005, 0.003, 0.002)
 compute_prediction_metrics(obs, pred)
+
+# Observed class shares (sum a hair below 1, as in float32 data) with the
+# default N_total: all four metrics are computed, RMSE on the share scale
+compute_prediction_metrics(obs / sum(obs) * (1 - 1e-7), pred)
 }
 \seealso{
 [jsd_divergence()], [kl_divergence_metric()],

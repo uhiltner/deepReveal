@@ -2532,15 +2532,24 @@ generate_ssd_bimodal <- function(r1 = 0.50, r2 = 1.50,
 #'   `N_total` before computing RMSE and R-squared; KL and JSD receive the
 #'   normalised distributions.
 #'
-#' @param true_abs Numeric vector. Observed absolute stem counts per DBH class
-#'   (stems/ha or any consistent scale; inputs are renormalised internally for
-#'   KL and JSD).
+#'   \strong{Stem counts or class shares.} `true_abs` can hold stem counts or
+#'   class shares (proportions). With shares and the default
+#'   `N_total = sum(true_abs)`, a sum slightly below 1 (float32 rounding) is
+#'   accepted, and RMSE and R-squared are then on the share scale. RMSE and
+#'   R-squared compare `true_abs` with `pred_rel * N_total`, so `true_abs`
+#'   must be on the scale of `N_total`: stem counts together with the stand's
+#'   stem density, or shares together with the default. KL and JSD do not
+#'   depend on the scale.
+#'
+#' @param true_abs Numeric vector. Observed stem counts per DBH class
+#'   (stems/ha or any consistent scale) or observed class shares (see
+#'   Details); renormalised internally for KL and JSD.
 #' @param pred_rel Numeric vector. Predicted relative SSD (e.g. one row from a
 #'   model output matrix), same length as `true_abs`. Need not sum exactly to 1;
 #'   KL and JSD renormalise internally.
 #' @param N_total Numeric scalar. Total stand stem density used to convert
 #'   `pred_rel` to absolute counts for RMSE and R-squared. Defaults to
-#'   `sum(true_abs)`.
+#'   `sum(true_abs)` (about 1 when `true_abs` holds shares). Must be positive.
 #' @return A one-row [tibble::tibble()] with columns:
 #'   \describe{
 #'     \item{kl}{KL divergence KL(true || pred) in nats.}
@@ -2549,7 +2558,8 @@ generate_ssd_bimodal <- function(r1 = 0.50, r2 = 1.50,
 #'     \item{r2}{R-squared of absolute stem counts (NA if observed variance
 #'       is zero).}
 #'   }
-#'   Returns a row of NA values if `N_total < 1`.
+#'   Returns a row of NA values if `N_total` is `NA` or not positive
+#'   (`N_total <= 0`, an empty stand).
 #' @importFrom tibble tibble
 #' @seealso [jsd_divergence()], [kl_divergence_metric()],
 #'   [perturb_features()] for the noise-robustness workflow.
@@ -2558,12 +2568,19 @@ generate_ssd_bimodal <- function(r1 = 0.50, r2 = 1.50,
 #' pred <- c(0.52, 0.25, 0.11, 0.05, 0.025, 0.015,
 #'           0.01, 0.005, 0.003, 0.002)
 #' compute_prediction_metrics(obs, pred)
+#'
+#' # Observed class shares (sum a hair below 1, as in float32 data) with the
+#' # default N_total: all four metrics are computed, RMSE on the share scale
+#' compute_prediction_metrics(obs / sum(obs) * (1 - 1e-7), pred)
 #' @export
 compute_prediction_metrics <- function(true_abs, pred_rel,
                                         N_total = sum(true_abs)) {
   na_row <- tibble::tibble(kl = NA_real_, jsd = NA_real_,
                             rmse = NA_real_, r2 = NA_real_)
-  if (is.na(N_total) || N_total < 1) return(na_row)
+  # Only an empty stand (N_total <= 0) gives NA; observed class shares whose
+  # sum is slightly below 1 are accepted (decision R-1, 2026-11-30; review
+  # finding C1).
+  if (is.na(N_total) || N_total <= 0) return(na_row)
 
   pred_abs <- pred_rel * N_total
   true_rel <- true_abs / N_total
