@@ -124,6 +124,44 @@ test_that("classify_ssd categorises a bimodal SSD correctly", {
   expect_true(result$category %in% c("Bimodal", "Unimodal", "Reverse-J", "Irregular"))
 })
 
+test_that("classify_ssd classifies shares summing a hair below 1 like stem counts (C1, R-1)", {
+  counts <- c(400, 200, 100, 50, 20, 10, 5, 2, 1, 0)
+  shares <- counts / sum(counts)
+  # float32-like rounding: the sum is 1 - 1e-7, not 1
+  expect_equal(classify_ssd(shares * (1 - 1e-7), stem_number = 788)$category,
+               "Reverse-J")
+  expect_equal(classify_ssd(shares * (1 - 1e-7), stem_number = 788),
+               classify_ssd(counts, stem_number = 788), tolerance = 1e-12)
+  # any positive scale gives the same result (classification is scale-free)
+  expect_identical(classify_ssd(shares * 0.3, stem_number = 788)$category,
+                   "Reverse-J")
+})
+
+test_that("classify_ssd gives the same category for shares and counts on the bundled test data (C1)", {
+  data("deepReveal_example_data", package = "deepReveal")
+  targets <- as.matrix(
+    deepReveal_example_data$test_data[, deepReveal_example_data$target_features]
+  )
+  # The bundled targets are shares; 35 of the 70 rows sum to less than 1
+  expect_gt(sum(rowSums(targets) < 1), 0)
+  cat_shares <- apply(targets, 1, function(r) classify_ssd(r, stem_number = 800)$category)
+  cat_counts <- apply(targets, 1, function(r) classify_ssd(r * 800, stem_number = 800)$category)
+  expect_identical(unname(cat_shares), unname(cat_counts))
+})
+
+test_that("classify_ssd decides sparsity from stem_number only, and an empty SSD is Irregular", {
+  shares <- c(400, 200, 100, 50, 20, 10, 5, 2, 1, 0) / 788
+  sparse <- classify_ssd(shares, stem_number = 30)
+  expect_identical(sparse$category, "Irregular")
+  expect_true(is.na(sparse$n_peaks))
+  expect_identical(classify_ssd(shares, stem_number = NA)$category, "Irregular")
+  empty <- classify_ssd(rep(0, 10), stem_number = 800)
+  expect_identical(empty$category, "Irregular")
+  expect_true(is.na(empty$n_peaks))
+  expect_identical(classify_ssd(rep(NA_real_, 10), stem_number = 800)$category,
+                   "Irregular")
+})
+
 test_that("classify_ssd with very few stems returns Irregular", {
   ssd <- c(5, 3, 1, 0, 1, 0, 0, 0, 0, 0)
   result <- classify_ssd(ssd_abs = ssd, stem_number = 10)

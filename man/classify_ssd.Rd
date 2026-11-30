@@ -13,11 +13,14 @@ classify_ssd(
 )
 }
 \arguments{
-\item{ssd_abs}{Numeric vector. Absolute stem counts per DBH class
-(stems/ha or any positive scale; NA values are treated as 0).}
+\item{ssd_abs}{Numeric vector. Stem counts per DBH class (stems/ha or any
+positive scale) or class shares (proportions; rounding allowed). Only the
+shape is used. `NA` values are treated as 0. A vector that sums to 0 is an
+empty SSD and is classified Irregular.}
 
-\item{stem_number}{Numeric scalar. Total stand stem density, used for the
-sparse-stand check.}
+\item{stem_number}{Numeric scalar. Total stand stem density (stems/ha),
+supplied by the user. It is the only input of the sparse-stand check
+(`stem_number < sparse_limit`); `NA` gives Irregular.}
 
 \item{threshold_secondary}{Numeric. Minimum secondary-to-primary peak
 height ratio for a Bimodal classification. Default `0.15`.}
@@ -35,7 +38,7 @@ Named list with components:
     \item{category}{Character. One of "Irregular", "Reverse-J", "Bimodal",
       "Unimodal".}
     \item{n_peaks}{Integer. Number of local maxima detected (NA if
-      Irregular due to sparsity).}
+      Irregular due to sparsity or an empty SSD).}
     \item{spearman_rho}{Numeric. Spearman rank correlation of stem counts
       vs DBH class index across all classes (NA if Irregular or Bimodal).}
     \item{class1_prop}{Numeric. Proportion of stems in the first DBH class.}
@@ -48,7 +51,8 @@ Classifies a stem size distribution into one of four
   ecologically distinct structural archetypes using a priority-ordered
   decision algorithm:
   \enumerate{
-    \item \strong{Irregular} — stand is sparse (< `sparse_limit` stems/ha),
+    \item \strong{Irregular} — stand is sparse (`stem_number` <
+      `sparse_limit` stems/ha), the SSD is empty (all classes 0 or `NA`),
       the smallest DBH class holds > `class1_dom_limit` of stems, or no
       local maximum is detectable in the smoothed SSD.
     \item \strong{Reverse-J} — dominant peak at DBH class 1 AND Spearman
@@ -62,6 +66,15 @@ Classifies a stem size distribution into one of four
   Algorithm and thresholds match Appendix S4.2 (Hiltner et al., in review).
   Default thresholds were calibrated on 10-class SSD vectors (DBH >= 8 cm);
   recalibration is recommended for substantially different class counts.
+
+  \strong{Stem counts or class shares.} The classification uses only the
+  shape of `ssd_abs`: the vector is divided by its own sum before any rule
+  is applied. `ssd_abs` can therefore hold stem counts (stems/ha or any
+  positive scale) or class shares (proportions, e.g. one row of a softmax
+  model output). Shares need not sum exactly to 1; float32 rounding (sums
+  such as `1 - 1e-7`) gives the same category as the exact shares. Whether
+  a stand is too sparse to classify is decided only from `stem_number`,
+  never from the sum of `ssd_abs`.
 }
 \examples{
 # Reverse-J stand: most stems in the smallest class, declining monotonically
@@ -69,4 +82,10 @@ classify_ssd(c(400, 200, 100, 50, 20, 10, 5, 2, 1, 0), stem_number = 788)
 
 # Bimodal stand: two distinct cohorts
 classify_ssd(c(50, 30, 10, 5, 20, 60, 40, 15, 5, 2), stem_number = 237)
+
+# Class shares (e.g. a softmax output) whose sum is a hair below 1 give the
+# same category as the stem counts; sparsity comes from stem_number only
+shares <- c(400, 200, 100, 50, 20, 10, 5, 2, 1, 0) / 788
+classify_ssd(shares * (1 - 1e-7), stem_number = 788)$category  # "Reverse-J"
+classify_ssd(shares, stem_number = 30)$category                # "Irregular"
 }

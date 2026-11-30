@@ -2050,7 +2050,8 @@ find_ssd_peaks_ <- function(s) {
 #'   ecologically distinct structural archetypes using a priority-ordered
 #'   decision algorithm:
 #'   \enumerate{
-#'     \item \strong{Irregular} — stand is sparse (< `sparse_limit` stems/ha),
+#'     \item \strong{Irregular} — stand is sparse (`stem_number` <
+#'       `sparse_limit` stems/ha), the SSD is empty (all classes 0 or `NA`),
 #'       the smallest DBH class holds > `class1_dom_limit` of stems, or no
 #'       local maximum is detectable in the smoothed SSD.
 #'     \item \strong{Reverse-J} — dominant peak at DBH class 1 AND Spearman
@@ -2064,10 +2065,22 @@ find_ssd_peaks_ <- function(s) {
 #'   Algorithm and thresholds match Appendix S4.2 (Hiltner et al., in review).
 #'   Default thresholds were calibrated on 10-class SSD vectors (DBH >= 8 cm);
 #'   recalibration is recommended for substantially different class counts.
-#' @param ssd_abs Numeric vector. Absolute stem counts per DBH class
-#'   (stems/ha or any positive scale; NA values are treated as 0).
-#' @param stem_number Numeric scalar. Total stand stem density, used for the
-#'   sparse-stand check.
+#'
+#'   \strong{Stem counts or class shares.} The classification uses only the
+#'   shape of `ssd_abs`: the vector is divided by its own sum before any rule
+#'   is applied. `ssd_abs` can therefore hold stem counts (stems/ha or any
+#'   positive scale) or class shares (proportions, e.g. one row of a softmax
+#'   model output). Shares need not sum exactly to 1; float32 rounding (sums
+#'   such as `1 - 1e-7`) gives the same category as the exact shares. Whether
+#'   a stand is too sparse to classify is decided only from `stem_number`,
+#'   never from the sum of `ssd_abs`.
+#' @param ssd_abs Numeric vector. Stem counts per DBH class (stems/ha or any
+#'   positive scale) or class shares (proportions; rounding allowed). Only the
+#'   shape is used. `NA` values are treated as 0. A vector that sums to 0 is an
+#'   empty SSD and is classified Irregular.
+#' @param stem_number Numeric scalar. Total stand stem density (stems/ha),
+#'   supplied by the user. It is the only input of the sparse-stand check
+#'   (`stem_number < sparse_limit`); `NA` gives Irregular.
 #' @param threshold_secondary Numeric. Minimum secondary-to-primary peak
 #'   height ratio for a Bimodal classification. Default `0.15`.
 #' @param sparse_limit Numeric. Stands below this stem density are classified
@@ -2080,7 +2093,7 @@ find_ssd_peaks_ <- function(s) {
 #'     \item{category}{Character. One of "Irregular", "Reverse-J", "Bimodal",
 #'       "Unimodal".}
 #'     \item{n_peaks}{Integer. Number of local maxima detected (NA if
-#'       Irregular due to sparsity).}
+#'       Irregular due to sparsity or an empty SSD).}
 #'     \item{spearman_rho}{Numeric. Spearman rank correlation of stem counts
 #'       vs DBH class index across all classes (NA if Irregular or Bimodal).}
 #'     \item{class1_prop}{Numeric. Proportion of stems in the first DBH class.}
@@ -2094,6 +2107,12 @@ find_ssd_peaks_ <- function(s) {
 #'
 #' # Bimodal stand: two distinct cohorts
 #' classify_ssd(c(50, 30, 10, 5, 20, 60, 40, 15, 5, 2), stem_number = 237)
+#'
+#' # Class shares (e.g. a softmax output) whose sum is a hair below 1 give the
+#' # same category as the stem counts; sparsity comes from stem_number only
+#' shares <- c(400, 200, 100, 50, 20, 10, 5, 2, 1, 0) / 788
+#' classify_ssd(shares * (1 - 1e-7), stem_number = 788)$category  # "Reverse-J"
+#' classify_ssd(shares, stem_number = 30)$category                # "Irregular"
 #' @export
 classify_ssd <- function(ssd_abs,
                           stem_number,
@@ -2107,7 +2126,10 @@ classify_ssd <- function(ssd_abs,
   ssd_abs[is.na(ssd_abs)] <- 0
   total <- sum(ssd_abs)
 
-  if (is.na(stem_number) || stem_number < sparse_limit || total < 1) return(empty)
+  # Sparsity is decided from stem_number only; the sum of ssd_abs only has to
+  # be positive, so class shares summing to slightly less than 1 are
+  # classified like stem counts (decision R-1, 2026-11-30; review finding C1).
+  if (is.na(stem_number) || stem_number < sparse_limit || total <= 0) return(empty)
 
   rel         <- ssd_abs / total
   class1_prop <- rel[1]
