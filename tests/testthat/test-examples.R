@@ -185,6 +185,8 @@ test_that("SG_DBH_* examples: the documented class grid and consistent midpoints
   expect_abs_close(SG_DBH_MIDPOINTS[1:9], (lower + upper) / 2, 0)
   expect_identical(SG_DBH_MIDPOINTS[10], 55)
   expect_identical(SG_DBH_BREAKS[1], as.numeric(SG_DBH_THETA))
+  # class widths as written on the help page: 2 x 3.5 cm, 7 x 5 cm, open class
+  expect_identical(diff(SG_DBH_BREAKS[1:10]), c(3.5, 3.5, rep(5, 7)))
 })
 
 

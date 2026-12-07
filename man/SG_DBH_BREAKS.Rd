@@ -13,9 +13,10 @@ SG_DBH_BREAKS
 \description{
 Lower and upper boundaries for the 10 DBH classes used by the
   [generate_ssd_weibull()], [generate_ssd_reverse_j()], and
-  [generate_ssd_bimodal()] generators. The grid spans 8 cm to \eqn{\infty}
-  in steps of 1.5–10 cm, widening toward larger classes to reflect typical
-  forest inventory protocols with DBH \eqn{\geq} 8 cm.
+  [generate_ssd_bimodal()] generators. The grid starts at 8 cm, the usual
+  inventory threshold (DBH \eqn{\geq} 8 cm): two 3.5 cm classes (8-11.5
+  and 11.5-15 cm), seven 5 cm classes from 15 to 50 cm, and one open
+  class above 50 cm.
 
   The final element is `Inf` so that the last class captures all stems above
   the last measurable break, regardless of actual maximum DBH.
