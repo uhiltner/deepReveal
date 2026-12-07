@@ -380,7 +380,7 @@ Parts 1–3 revealed *which* inputs drive the model, how it responds to them, an
 
 ### 1. Generating Theoretical Reference SSDs
 
-**Methodological Context:** Parts 1–3 evaluate the model against real inventory stands drawn from the training distribution. This subsection introduces a complementary perspective: *theoretical* reference distributions. The `generate_ssd_weibull`, `generate_ssd_reverse_j`, and `generate_ssd_bimodal` functions each produce a complete stem size distribution (SSD) from just two stand-level parameters — total stem density (N, stems/ha) and basal area (BA, m²/ha). The resulting SSDs represent idealised ecological archetypes: a smooth Weibull curve (characteristic of even-aged stands), a strictly decreasing reverse-J (characteristic of all-aged selection forests), or a two-cohort bimodal mixture. A Cao-Baldwin constrained least-squares solver ensures that the generated SSD conserves both N and BA exactly — not approximately. This makes the generators useful for (1) building controlled benchmarks against which model generalisation can be tested, and (2) placing any predicted SSD in ecological context by comparing it to the nearest known archetype.
+**Methodological Context:** Parts 1–3 evaluate the model against real inventory stands drawn from the training distribution. This subsection introduces a complementary perspective: *theoretical* reference distributions. The `generate_ssd_weibull`, `generate_ssd_reverse_j`, and `generate_ssd_bimodal` functions each produce a complete stem size distribution (SSD) from just two stand-level parameters — total stem density (N, stems/ha) and basal area (BA, m²/ha). Each generator starts from an idealised ecological archetype: a smooth Weibull curve (characteristic of even-aged stands), a declining reverse-J (characteristic of all-aged selection forests), or a two-cohort bimodal mixture. A Cao-Baldwin constrained least-squares solver then adjusts the class counts so that the SSD meets N and BA exactly whenever the pair is possible with the 10 DBH classes, that is, when the quadratic mean diameter lies between the smallest and the largest class diameter (9.75 and 55 cm). To meet BA the solver can bend the shape: a reverse-J that holds less basal area than requested gains stems in the large classes and may turn bimodal. Each SSD therefore carries the shape it really has, `attr(x, "realised_shape")` (from `classify_ssd`), and `attr(x, "targets_met")`, which is `FALSE`, with a warning, when the N and BA targets cannot both be met. This makes the generators useful for (1) building controlled benchmarks against which model generalisation can be tested, and (2) placing any predicted SSD in ecological context by comparing it to the nearest known archetype.
 
 ```{r generate-reference-ssds, eval=TRUE}
 # Stand parameters for a moderate mixed stand
@@ -396,13 +396,21 @@ ssd_weibull   <- generate_ssd_weibull(c_shape = 2.5, N_target = N, BA_target = B
 ssd_reverse_j <- generate_ssd_reverse_j(q = 1.3,     N_target = N, BA_target = BA)
 ssd_bimodal   <- generate_ssd_bimodal(r1 = 0.5, r2 = 1.5, N_target = N, BA_target = BA)
 
-# Verify that both N and BA are conserved exactly
+# Verify that both N and BA are met, and show the shape each generator really produced
 cat("Weibull   — N:", round(sum(ssd_weibull),   1),
-    "  BA:", round(stand_basal_area(ssd_weibull),   2), "m²/ha\n")
+    "  BA:", round(stand_basal_area(ssd_weibull),   2), "m²/ha",
+    "  shape:", attr(ssd_weibull, "realised_shape"), "\n")
 cat("Reverse-J — N:", round(sum(ssd_reverse_j), 1),
-    "  BA:", round(stand_basal_area(ssd_reverse_j), 2), "m²/ha\n")
+    "  BA:", round(stand_basal_area(ssd_reverse_j), 2), "m²/ha",
+    "  shape:", attr(ssd_reverse_j, "realised_shape"), "\n")
 cat("Bimodal   — N:", round(sum(ssd_bimodal),   1),
-    "  BA:", round(stand_basal_area(ssd_bimodal),   2), "m²/ha\n")
+    "  BA:", round(stand_basal_area(ssd_bimodal),   2), "m²/ha",
+    "  shape:", attr(ssd_bimodal, "realised_shape"), "\n")
+
+# A plain q = 1.3 series with 400 stems/ha holds only about 18 m²/ha. To reach 28 m²/ha
+# the solver raises the large classes again, so the reverse-J generator returns a
+# bimodal SSD here. With 20 m²/ha the same q stays a declining reverse-J:
+attr(generate_ssd_reverse_j(q = 1.3, N_target = N, BA_target = 20), "realised_shape")
 ```
 
 ```{r plot-reference-ssds, eval=TRUE}
@@ -410,8 +418,8 @@ ssd_plot_df <- data.frame(
   midpoint_cm = rep(SG_DBH_MIDPOINTS, 3),
   stems_ha    = c(ssd_weibull, ssd_reverse_j, ssd_bimodal),
   archetype   = factor(
-    rep(c("Weibull (unimodal)", "Reverse-J (all-aged)", "Bimodal (two-cohort)"), each = 10),
-    levels = c("Weibull (unimodal)", "Reverse-J (all-aged)", "Bimodal (two-cohort)")
+    rep(c("Weibull generator", "Reverse-J generator (q = 1.3)", "Bimodal generator"), each = 10),
+    levels = c("Weibull generator", "Reverse-J generator (q = 1.3)", "Bimodal generator")
   )
 )
 
@@ -427,7 +435,7 @@ ggplot(ssd_plot_df, aes(x = midpoint_cm, y = stems_ha, fill = archetype)) +
 
 ### 2. Classifying Forest Structure Archetypes
 
-**Methodological Context:** The `analyze_and_visualize_predictions` function in Part 2 quantifies *how much* the model's predictions deviate from observations — through scatter plots, histograms, and summary statistics. `classify_ssd` asks a different question: is the predicted *type* of forest structure ecologically correct? A model might achieve low mean KL divergence while systematically misclassifying even-aged stands (Unimodal) as selection forests (Reverse-J) — two structures with fundamentally different management implications. The function assigns each SSD to one of four ecological archetypes — **Reverse-J**, **Unimodal**, **Bimodal**, or **Irregular** — using a combination of local peak detection and a de Liocourt monotonicity criterion on absolute stem counts. It returns a named list; the archetype label is accessed via `$category`. The demonstration below classifies the three reference SSDs from subsection 1, which serves both to confirm that each generator produces the expected archetype and to illustrate the required input format before applying it to field data.
+**Methodological Context:** The `analyze_and_visualize_predictions` function in Part 2 quantifies *how much* the model's predictions deviate from observations — through scatter plots, histograms, and summary statistics. `classify_ssd` asks a different question: is the predicted *type* of forest structure ecologically correct? A model might achieve low mean KL divergence while systematically misclassifying even-aged stands (Unimodal) as selection forests (Reverse-J) — two structures with fundamentally different management implications. The function assigns each SSD to one of four ecological archetypes — **Reverse-J**, **Unimodal**, **Bimodal**, or **Irregular** — using a combination of local peak detection and a de Liocourt monotonicity criterion on absolute stem counts. It returns a named list; the archetype label is accessed via `$category`. The demonstration below classifies the three reference SSDs from subsection 1 (the result equals their `realised_shape` attribute) and shows the required input format before applying it to field data. It also shows that the name of a generator is not a guarantee of the shape: with N = 400 stems/ha and BA = 28 m²/ha, the reverse-J generator returns a bimodal SSD.
 
 ```{r classify-reference-archetypes, eval=TRUE}
 # classify_ssd expects absolute stem counts and the total stem density
@@ -501,7 +509,7 @@ print(metrics)
 # pred_rel = your model's softmax output; N_total = sum(true_abs).
 ```
 
-**Noise robustness with `perturb_features`.** The `perturb_features` function complements the above by injecting multiplicative noise into selected input features before prediction — simulating field measurement uncertainty across multiple inputs at once. This differs from the error-effect analysis in Part 1 (which varies one feature by a fixed percentage in isolation): `perturb_features` perturbs several features simultaneously by specified multipliers and rescales them back to the [0, 1] training range. Pairing the perturbed predictions with `compute_prediction_metrics` then quantifies how much each noise scenario degrades prediction quality. A scalers list (containing `$min` and `$max` per feature, saved during model training) is required and is not included in `deepReveal_example_data`.
+**Noise robustness with `perturb_features`.** The `perturb_features` function complements the above by injecting multiplicative noise into selected input features before prediction — simulating field measurement uncertainty across multiple inputs at once. This differs from the error-effect analysis in Part 1 (which varies one feature by a fixed percentage in isolation): `perturb_features` perturbs several features simultaneously, either by fixed multipliers for all stands or by a random factor drawn for each stand (`noise_level`, for example 0.1 for factors between 0.9 and 1.1), and then min-max scales them with the training minima and maxima (values outside the training range are kept, not clamped). Pairing the perturbed predictions with `compute_prediction_metrics` then quantifies how much each noise scenario degrades prediction quality. A scalers list (containing `$min` and `$max` per feature, saved during model training) is required and is not included in `deepReveal_example_data`.
 
 ```{r perturb-features, eval=FALSE}
 # perturb_features requires a scalers list from model training (not in deepReveal_example_data).
@@ -513,6 +521,8 @@ perturbed_features <- perturb_features(
   scalers       = my_scalers,    # list(min = named_vec, max = named_vec)
   feature_order = deepReveal_example_data$input_features
 )
+# Or: an independent random factor between 0.9 and 1.1 for each stand and feature
+# noisy_features <- perturb_features(..., noise_level = 0.1)   # factors in attr(, "multipliers")
 # Then pass perturbed_features to your loaded model and evaluate:
 # compute_prediction_metrics(true_abs = ..., pred_rel = perturbed_pred_rel, N_total = ...)
 ```

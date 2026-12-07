@@ -28,11 +28,11 @@ Neural networks are powerful tools, but their complexity can make them difficult
 
 These functions require no Python/Keras environment and operate on stem size distributions (SSDs) as pure R computations. They complement the sensitivity analysis workflow by enabling ecological interpretation of model predictions.
 
-- **`generate_ssd_weibull()` / `generate_ssd_reverse_j()` / `generate_ssd_bimodal()`**: Generate theoretical reference SSDs for three canonical forest archetypes (even-aged, all-aged selection forest, two-cohort) given a target stem density and basal area. A constrained least-squares solver meets the target N and BA exactly when they are possible with the 10 DBH classes (quadratic mean diameter between 9.75 and 55 cm); to do so it can bend the shape, so check each result with `classify_ssd()` (see Known issues in [NEWS.md](NEWS.md)).
+- **`generate_ssd_weibull()` / `generate_ssd_reverse_j()` / `generate_ssd_bimodal()`**: Generate theoretical reference SSDs for three canonical forest archetypes (even-aged, all-aged selection forest, two-cohort) given a target stem density and basal area. A constrained least-squares solver meets the target N and BA exactly when they are possible with the 10 DBH classes (quadratic mean diameter between 9.75 and 55 cm); to do so it can bend the shape. Each result therefore carries the shape it really has (`attr(x, "realised_shape")`, from `classify_ssd()`), and targets that cannot be met give a warning and `attr(x, "targets_met")` = `FALSE`.
 - **`classify_ssd()`**: Classifies an observed or predicted SSD into one of four ecological archetypes (Unimodal, Reverse-J, Bimodal, Irregular) based on peak detection and Spearman rank correlation. Useful for building archetype-level confusion tables across a test set.
 - **`compute_prediction_metrics()`**: Computes a comprehensive four-metric tibble (KL divergence, Jensen-Shannon divergence, RMSE, R²) for batch evaluation of model predictions. Complements the visual diagnostics in `analyze_and_visualize_predictions()`.
 - **`jsd_divergence()`**: Symmetric, bounded [0, ln 2] Jensen-Shannon divergence between two probability vectors. Unlike KL divergence, JSD is robust to zero predictions and directly comparable across stands with different stem densities and structures.
-- **`perturb_features()`**: Applies multiplicative perturbations to selected raw features and re-scales them for model input. Designed for noise-robustness analysis: vary a feature by ±10% and measure metric degradation via `compute_prediction_metrics()`.
+- **`perturb_features()`**: Applies multiplicative perturbations to selected raw features and re-scales them for model input. Designed for noise-robustness analysis: change a feature by a fixed factor in all stands (for example +10 %), or draw an independent random factor for each stand (`noise_level`), and measure metric degradation via `compute_prediction_metrics()`.
 - **`stand_qmd()` / `stand_basal_area()`**: Compute quadratic mean diameter and total basal area from SSD inputs; used internally by the generators and available for stand-level structural summaries.
 - **`SG_DBH_BREAKS` / `SG_DBH_MIDPOINTS` / `SG_DBH_THETA`**: Exported constants defining the 10-class DBH discretisation (8 cm lower bound, open upper class at 50 cm).
 
@@ -111,10 +111,16 @@ ssd_reverse_j <- generate_ssd_reverse_j(q = 1.3,    N_target = N, BA_target = BA
 ssd_bimodal   <- generate_ssd_bimodal(r1 = 0.5, r2 = 1.5,
                                       N_target = N, BA_target = BA)
 
-# Classify each into an ecological archetype
-classify_ssd(ssd_weibull,   stem_number = N)$category  # "Unimodal"
-classify_ssd(ssd_reverse_j, stem_number = N)$category  # "Bimodal": the solver bends the tail upwards (known issue, see NEWS.md)
-classify_ssd(ssd_bimodal,   stem_number = N)$category  # "Bimodal"
+# Each generator meets N and BA exactly and reports the shape it really produced
+attr(ssd_weibull,   "realised_shape")  # "Unimodal"
+attr(ssd_reverse_j, "realised_shape")  # "Bimodal": a q = 1.3 series holds less than 28 m²/ha,
+                                       # so the solver raises the large classes again
+attr(ssd_bimodal,   "realised_shape")  # "Bimodal"
+attr(generate_ssd_reverse_j(q = 1.3, N_target = N, BA_target = 20),
+     "realised_shape")                 # "Reverse-J": with 20 m²/ha the same q stays declining
+
+# Classify any observed or predicted SSD into an ecological archetype
+classify_ssd(ssd_weibull, stem_number = N)$category    # "Unimodal"
 
 # Compare two SSDs using Jensen-Shannon divergence (symmetric, bounded [0, ln2])
 jsd_divergence(ssd_weibull / sum(ssd_weibull),
@@ -137,12 +143,12 @@ compute_prediction_metrics(
 
 - that your inputs are on the same scale as the data the model was trained on (for example min-max scaled with the same minimum and maximum), or within the training range;
 - that class shares, stem counts and stem densities belong together: `compute_prediction_metrics()` assumes that the observed values and `N_total` are on the same scale (both shares, or both stems per hectare), and `classify_ssd()` takes `stem_number` as given;
-- that observed and predicted vectors have the same length and class order;
+- that observed and predicted vectors have the same class order (vectors of different length give an error);
 - that the model is valid for the stands you apply it to; importance and sensitivity results describe the model, not the forest;
-- that the reference SSDs are ecologically plausible: the generators do not check that the returned shape is the named archetype, or that the N and BA targets are possible with the DBH classes;
+- that the reference SSDs are ecologically plausible: the generators report the realised shape and flag N and BA targets that are not possible with the DBH classes, but they do not reject a stand whose realised shape differs from the generator's name; check `attr(x, "realised_shape")` and `attr(x, "targets_met")`;
 - units: nothing is converted (per plot versus per hectare, cm versus m).
 
-**Assumptions in Workflow 4.** The defaults use the 10 DBH classes of `SG_DBH_BREAKS`: 8-11.5 cm, 11.5-15 cm, 5-cm classes from 15 to 50 cm, and an open class above 50 cm, represented by 55 cm. The thresholds of `classify_ssd()` were set for these classes, and the open top class is treated like the others, so many large trees can form an extra peak there. `generate_ssd_weibull()` always starts the distribution at 8 cm (`SG_DBH_THETA`).
+**Assumptions in Workflow 4.** The defaults use the 10 DBH classes of `SG_DBH_BREAKS`: 8-11.5 cm, 11.5-15 cm, 5-cm classes from 15 to 50 cm, and an open class above 50 cm, represented by 55 cm. The thresholds of `classify_ssd()` were set for these classes, and by default the open top class is treated like the others, so many large trees can form an extra peak there (`classify_ssd(..., exclude_open_class = TRUE)` leaves it out of the shape rules). `generate_ssd_weibull()` and `generate_ssd_bimodal()` start the distribution at `theta_cm`, by default 8 cm (`SG_DBH_THETA`).
 
 **Statistical limits.** `permutation_feature_importance()` reports the mean change over `n_permutations` (default 5) without a measure of spread; the ranks of less important features can change with the seed, so use more permutations and compare seeds. KL divergence depends on the smoothing constant when classes are empty; compare KL values only if they were computed with the same `smoothing_value`.
 
