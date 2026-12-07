@@ -7,8 +7,13 @@ category or a plot) without an error message. It comes from an independent
 code review of 23 November 2026 and the checks that followed. Each entry
 says what happens, which function and versions are affected, who is
 affected, and the fix status. "Fix planned for v0.3.0" means that the fix is
-not yet in a release; v0.3.0 is planned for the end of January 2027. This
-list is updated whenever a fix is released.
+not yet in a release; v0.3.0 is planned for the end of January 2027. "Fixed
+in the development version (from <date>)" means that the fix is on the main
+branch of the GitHub repository from that date (install it with
+`remotes::install_github("uhiltner/deepReveal")`) and will be part of
+v0.3.0. Unless an entry says that it is fixed in the development version,
+the issue also applies to the development version. This list is updated
+whenever a fix is released.
 
 The paper this package was developed with (Hiltner et al., neural-network
 prediction of stem size distributions; it cites deepReveal v0.1.0) did not
@@ -35,11 +40,16 @@ RMSE = root mean squared error; R² = coefficient of determination.
     treats the stand as empty and returns "Irregular", without a warning.
     Class shares from a neural network often add up to 0.9999999 instead of
     exactly 1 because of rounding. In the bundled example data, 35 of the 70
-    test stands were affected.
+    observed test stands and 40 of the 70 stored predictions
+    (`top_model_predictions`) were affected: as shares, 37 observed and 42
+    predicted stands were "Irregular", as stem counts 2 each.
   - Who is affected: only users who pass class shares (proportions). Stem
-    counts (stems/ha) are not affected. Workaround: pass stem counts (shares
-    multiplied by the stand's stem density).
-  - Fix status: fix planned for v0.3.0.
+    counts (stems/ha) are not affected. Workaround for v0.2.0: pass stem
+    counts (shares multiplied by the stand's stem density).
+  - Fix status: fixed in the development version (from 14 December 2026).
+    Only an SSD whose classes are all 0 or `NA` is treated as empty; whether
+    a stand is too sparse is decided from `stem_number` only. Shares and stem
+    counts of the same stand now give the same category.
 
 - **`compute_prediction_metrics()`: all four metrics are `NA` for observed
   class shares that sum slightly below 1** (v0.2.0)
@@ -48,9 +58,11 @@ RMSE = root mean squared error; R² = coefficient of determination.
     returns `NA` for KL, JSD, RMSE and R², without a warning. In the bundled
     example data, 35 of the 70 test stands were affected.
   - Who is affected: only users who pass observed shares as `true_abs` and
-    leave `N_total` at its default. Workaround: pass observed stem counts and
-    the stand's stem density as `N_total`.
-  - Fix status: fix planned for v0.3.0.
+    leave `N_total` at its default. Workaround for v0.2.0: pass observed stem
+    counts and the stand's stem density as `N_total`.
+  - Fix status: fixed in the development version (from 14 December 2026).
+    Only `N_total` that is `NA` or not positive gives a row of `NA`. With
+    observed shares and the default `N_total`, RMSE is on the share scale.
 
 - **`compute_prediction_metrics()`: RMSE and R² are wrong if the observed
   values and `N_total` are on different scales** (v0.2.0)
@@ -134,24 +146,31 @@ RMSE = root mean squared error; R² = coefficient of determination.
   v0.2.0)
   - What happens: a plain vector is read as many one-class distributions,
     one per value, so any two vectors give a KL of 0, which reads as a
-    perfect fit. Matrices and data frames (one distribution per row) give
-    the correct result.
-  - Who is affected: only users who pass plain vectors, for example the
-    observed and predicted SSD of one stand. Inside
-    `permutation_feature_importance()` the function receives matrices and is
-    not affected. Workaround: `kl_divergence_metric(matrix(obs, nrow = 1),
-    matrix(pred, nrow = 1))`.
-  - Fix status: fix planned for v0.3.0.
+    perfect fit. The same happens for a one-column matrix or data frame, for
+    example `matrix(obs)` or `cbind(obs)`. Matrices and data frames with one
+    distribution per row give the correct result.
+  - Who is affected: only users who pass plain vectors or one-column
+    matrices, for example the observed and predicted SSD of one stand.
+    Inside `permutation_feature_importance()` the function receives matrices
+    with one row per stand and is not affected. Workaround:
+    `kl_divergence_metric(matrix(obs, nrow = 1), matrix(pred, nrow = 1))`.
+  - Fix status: plain vectors are fixed in the development version (from
+    14 December 2026): a plain vector is one distribution, and two plain
+    vectors give the KL of the pair. One-column matrices and data frames
+    still give 0; fix planned for v0.3.0.
 
 - **`kl_divergence_metric()` leaves out rows with missing values without a
   warning** (v0.1.0, v0.2.0)
   - What happens: rows with `NA` or `NaN` values (and all-zero rows with
     `smoothing_value = 0`) are dropped, and the mean is taken over the
     remaining rows. You are not told that the mean covers fewer stands.
+    This holds with philentropy 0.10 or later; with older philentropy
+    versions the function stopped with an error for such rows.
   - Who is affected: only users whose data contain missing values or
     all-zero rows.
-  - Fix status: fix planned for v0.3.0 (a warning with the number of
-    dropped rows).
+  - Fix status: fixed in the development version (from 14 December 2026).
+    The rows are still left out of the mean, but a warning now gives the
+    number of dropped rows.
 
 - **`permutation_feature_importance()`: the help page gives the wrong
   default for `higher_is_better`** (v0.2.0)
@@ -238,15 +257,48 @@ RMSE = root mean squared error; R² = coefficient of determination.
   accepted every possible category, and the only test of
   `kl_divergence_metric()` with plain vectors used two identical vectors,
   for which 0 is the right answer. They therefore did not detect the bugs
-  above. Fix status: fix planned for v0.3.0. The development version
-  already adds tests that check the results of the help-page examples (see
-  Changes).
+  above. Fix status: fixed in the development version (from 14 December
+  2026) for the tests named here: N and BA are checked with absolute
+  errors below 1e-8, the two `classify_ssd()` tests expect one category
+  each, and `kl_divergence_metric()` is tested with two different vectors
+  and with a pair that fixes the direction KL(observed || predicted). Each
+  fix of the development version comes with a test that fails on the old
+  code. Not yet fixed: several exported functions that need Keras or saved
+  results have no tests; tests planned for v0.3.0.
 
 ## Changes
 
+Behaviour changes in the development version (from 14 December 2026). They
+fix the known issues above; code that relied on the old behaviour can give
+a different result, an error or a warning:
+
+- `classify_ssd()`: an SSD whose sum is positive but below 1 (for example
+  class shares that add up to 0.9999999) is now classified by its shape; it
+  was "Irregular" before. Only an SSD whose classes are all 0 or `NA` is
+  treated as empty. Sparse stands are recognised from `stem_number` only,
+  as before.
+- `compute_prediction_metrics()`: an `N_total` between 0 and 1 (for example
+  the default `sum(true_abs)` with observed shares) now gives the four
+  metrics; it gave a row of `NA` before. Only `N_total` that is `NA` or not
+  positive gives a row of `NA`.
+- `kl_divergence_metric()`: a plain vector is one distribution. Two plain
+  vectors give the KL of the pair (it was 0), and a plain vector together
+  with a one-row matrix works (it stopped with an error before). A plain
+  vector together with a one-column matrix (n x 1) now stops with an error
+  about the dimensions; it returned 0 before. Rows that cannot be computed
+  (missing values, all-zero rows with `smoothing_value = 0`) are still left
+  out of the mean, but now with a warning that gives their number.
+- `kl_divergence_metric()` help page: the default smoothing constant stays
+  `1e-9`. The help page now says that the permutation feature importance of
+  the paper (Hiltner et al.) used `1e-6`, and that
+  `smoothing_value = 1e-6` reproduces those numbers.
+
+Earlier changes in the development version:
+
 - Dependencies: the packages philentropy and Metrics were replaced by a few
-  lines of base R; the results are identical (checked against both packages).
-  The unused import cowplot was removed.
+  lines of base R; the results are identical to philentropy 0.10 or later
+  (checked against 0.10.0 and 0.10.1) and Metrics 0.1.4. The unused import
+  cowplot was removed.
 - Help-page examples: broken examples were fixed
   (`analyze_and_visualize_predictions()`, `compile_fit_predict_nn()`,
   `run_feature_set_sensitivity_training()`, `feature_value_sensitivity()`,
