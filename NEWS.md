@@ -13,11 +13,14 @@ list is updated whenever a fix is released.
 The paper this package was developed with (Hiltner et al., neural-network
 prediction of stem size distributions; it cites deepReveal v0.1.0) did not
 compute its results with these package functions. It used separate, extended
-copies of the functions in the project's own analysis code, with their own
-fixes: it classified stem counts rather than class shares, it reported the
-realised shape of each generated reference stand, it excluded stands whose
-basal area could not be met, and it drew an independent noise factor for
-each stand (checked on 23 November 2026).
+copies of the functions in the project's own analysis code. These copies
+avoid four of the issues below: the paper classified stem counts rather than
+class shares, reported the realised shape of each generated reference stand,
+excluded stands whose basal area could not be met, and drew an independent
+noise factor for each stand. Its feature value sensitivity analysis applied
+the ±10 % and ±20 % changes to the min-max-scaled inputs, as the paper's
+supplement states. These points were checked on 23 November 2026; the other
+issues below were not systematically checked against the project copies.
 
 Abbreviations: SSD = stem size distribution (stems per diameter class);
 DBH = diameter at breast height; N = stem density (stems/ha); BA = basal area
@@ -56,7 +59,8 @@ RMSE = root mean squared error; R² = coefficient of determination.
     `N_total` is a stem density (or the observed values are counts per plot
     but `N_total` is per hectare), the two are on different scales. The
     function does not notice; the RMSE can look plausible although it is
-    wrong. KL and JSD are not affected.
+    wrong. KL and JSD change only slightly (by less than 1 % on the example
+    data).
   - Who is affected: only users who mix scales in this way.
   - Fix status: fix planned for v0.3.0 (a warning when the two scales
     differ).
@@ -67,8 +71,9 @@ RMSE = root mean squared error; R² = coefficient of determination.
   - What happens: the generators meet the target N and BA exactly, but to do
     so they can bend the shape. For example,
     `generate_ssd_reverse_j(q = 1.3, N_target = 400, BA_target = 28)`, used
-    in the README and the vignette, has more stems in the largest class than
-    in the classes below it, and `classify_ssd()` calls it "Bimodal". A
+    in the README and the vignette, declines only up to the 35-40 cm class
+    (24.5 stems/ha) and then rises again to 36.7 stems/ha in the open class
+    above 50 cm, and `classify_ssd()` calls it "Bimodal". A
     Weibull stand can get a second bump in the open class above 50 cm.
   - Who is affected: anyone who uses the generated SSDs as reference
     archetypes. Workaround: check the realised shape of each generated SSD
@@ -149,23 +154,28 @@ RMSE = root mean squared error; R² = coefficient of determination.
     dropped rows).
 
 - **`permutation_feature_importance()`: the help page gives the wrong
-  default for `higher_is_better`** (v0.1.0, v0.2.0)
+  default for `higher_is_better`** (v0.2.0)
   - What happens: since v0.2.0 the default is `FALSE` (lower is better, as
     for KL divergence), but the help page still says `TRUE`. If you use a
     metric where higher is better (for example R²) and rely on the help page,
     the importances come out with the wrong sign and the ranking is
     reversed. In v0.1.0 the default was `TRUE`, as documented; with an error
     metric such as KL divergence you had to set `FALSE` yourself.
-  - Who is affected: users who do not set `higher_is_better` explicitly.
-    Workaround: always set it.
+  - Who is affected: users of v0.2.0 who use a metric where higher is
+    better (for example R²) and leave `higher_is_better` at its default, and
+    code written for v0.1.0 that relied on the old default `TRUE`. With KL
+    divergence or RMSE the v0.2.0 default is right. Workaround: always set
+    `higher_is_better`.
   - Fix status: fix planned for v0.3.0.
 
 - **`feature_value_sensitivity()`: the baseline stand and the "error effect"
   are not what the names suggest** (v0.1.0, v0.2.0)
   - What happens: (1) the baseline stand is the mean of every input column,
     including coded categorical inputs such as species or region codes (a
-    mean code is not a species) and share inputs; the response curves
-    describe the model at an input combination that no real stand has.
+    mean code is not a species), and when one share input (for example the
+    share of the main species) is varied, the other shares stay fixed, so
+    the shares no longer add up to 100 %; the response curves therefore
+    describe the model at input combinations that no real stand has.
     (2) The "+-10 %" error effect multiplies the input values as they are
     stored in the data object. If the inputs are scaled (as in the bundled
     example data, where the continuous inputs are scaled to 0-1), this is
@@ -180,9 +190,9 @@ RMSE = root mean squared error; R² = coefficient of determination.
 - **`analyze_and_visualize_predictions()`: the per-class "KL" does not
   measure how well an SSD is predicted** (v0.1.0, v0.2.0)
   - What happens: the `KL` column of `class_stats` compares how one DBH class
-    is spread across all stands, observed versus predicted. It does not
-    change when all predictions of that class are doubled, so it says
-    nothing about the fit of a stand's SSD. The same column is written to
+    is spread across all stands, observed versus predicted, so it says
+    nothing about the fit of a stand's SSD. In v0.2.0 it does not even
+    change when all predictions of that class are doubled. The same column is written to
     the per-class CSV file of `generate_feature_set_prediction_plots()`.
     R², RMSE, MSE and MAE are not affected (in v0.2.0).
   - Who is affected: anyone who reads this column as a measure of fit.
@@ -267,7 +277,8 @@ RMSE = root mean squared error; R² = coefficient of determination.
 
 # deepReveal 0.2.0
 
-Git tag of 8 July 2026; no archived release.
+Version of 8 July 2026 (git tag set on 30 November 2026); no archived
+release.
 
 - New stand-structure functions (Workflow 4): `classify_ssd()`,
   `generate_ssd_weibull()`, `generate_ssd_reverse_j()`,
