@@ -237,6 +237,19 @@ test_that("generators work on a grid with 2 classes; realised_shape is NA there 
   }
 })
 
+test_that("realised_shape uses the default classifier, with the open top class (MF-2)", {
+  # Weibull c = 2.5 with 300 stems/ha and 28 m2/ha: 51.8 stems/ha in the open
+  # class above 50 cm against 8.4 in the 45-50 cm class. The default rules
+  # (as in Paper 1) see a second peak; without the open class it is Unimodal.
+  x <- generate_ssd_weibull(c_shape = 2.5, N_target = 300, BA_target = 28)
+  expect_identical(attr(x, "realised_shape"), "Bimodal")
+  expect_identical(attr(x, "realised_shape"),
+                   classify_ssd(as.numeric(x), stem_number = 300)$category)
+  expect_identical(classify_ssd(as.numeric(x), stem_number = 300,
+                                exclude_open_class = TRUE)$category, "Unimodal")
+  expect_gt(x[10], x[9])
+})
+
 test_that("generate_ssd_bimodal reports the Weibull fallback with a warning and an attribute (M2)", {
   # 1200 stems/ha, 15 m2/ha: understory mode 6.3 cm < theta_cm + sigma.
   # v0.2.0 returned the Weibull SSD without any notice.
