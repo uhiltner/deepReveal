@@ -2199,8 +2199,26 @@ find_ssd_peaks_ <- function(s) {
 #'   a stand is too sparse to classify is decided only from `stem_number`,
 #'   never from the sum of `ssd_abs`.
 #'
+#'   \strong{The open top class (edge effect).} The last class is usually
+#'   open (with the default classes: all stems above 50 cm, represented by
+#'   55 cm). It collects every large tree, however large, so it can hold more
+#'   stems than the 45-50 cm class although the stand thins out towards large
+#'   diameters. Because the last class is at the edge of the vector, it
+#'   counts as a peak as soon as it is higher than the class before it. A
+#'   heavy open class can therefore turn a reverse-J stand into "Bimodal"
+#'   (second peak at the open class) or, through the Spearman correlation,
+#'   into "Unimodal". The default (`exclude_open_class = FALSE`) keeps the
+#'   open class in all rules, as in Appendix S4.2 of Hiltner et al., so that
+#'   the package reproduces the paper. With `exclude_open_class = TRUE` the
+#'   shape rules (smoothing, peak detection, secondary-peak ratio and the
+#'   Spearman correlation) use all classes except the last one, as if the
+#'   class grid ended at the last closed class; the sparse-stand rule, the
+#'   empty-SSD check and the first-class share still use all classes.
+#'   Compare both settings when many stands have a heavy open class.
+#'
 #'   \strong{Inputs that stop with an error:} negative or infinite values in
-#'   `ssd_abs`, and fewer than 3 classes.
+#'   `ssd_abs`, and fewer than 3 classes (4 with
+#'   `exclude_open_class = TRUE`).
 #' @param ssd_abs Numeric vector. Stem counts per DBH class (stems/ha or any
 #'   positive scale) or class shares (proportions; rounding allowed). Only the
 #'   shape is used. `NA` values are treated as 0. A vector that sums to 0 is an
@@ -2216,6 +2234,10 @@ find_ssd_peaks_ <- function(s) {
 #' @param class1_dom_limit Numeric. Stands where the first DBH class holds
 #'   more than this fraction of total stems are classified Irregular. Default
 #'   `0.90`.
+#' @param exclude_open_class Logical. If `TRUE`, the last class (the open top
+#'   class) is left out of the shape rules: smoothing, peak detection,
+#'   secondary-peak ratio and Spearman correlation (see Details, edge
+#'   effect). Default `FALSE` (all classes used, as in Appendix S4.2).
 #' @return Named list with components:
 #'   \describe{
 #'     \item{category}{Character. One of "Irregular", "Reverse-J", "Bimodal",
@@ -2223,7 +2245,9 @@ find_ssd_peaks_ <- function(s) {
 #'     \item{n_peaks}{Integer. Number of local maxima detected (NA if
 #'       Irregular due to sparsity or an empty SSD).}
 #'     \item{spearman_rho}{Numeric. Spearman rank correlation of stem counts
-#'       vs DBH class index across all classes (NA if Irregular or Bimodal).}
+#'       vs DBH class index across the classes used by the shape rules (all
+#'       classes, or all but the last with `exclude_open_class = TRUE`; NA if
+#'       Irregular or Bimodal).}
 #'     \item{class1_prop}{Numeric. Proportion of stems in the first DBH class.}
 #'     \item{secondary_peak_ratio}{Numeric. Height ratio of secondary to
 #'       primary smoothed peak (0 if fewer than 2 peaks; NA if Irregular).}
@@ -2241,20 +2265,35 @@ find_ssd_peaks_ <- function(s) {
 #' shares <- c(400, 200, 100, 50, 20, 10, 5, 2, 1, 0) / 788
 #' classify_ssd(shares * (1 - 1e-7), stem_number = 788)$category  # "Reverse-J"
 #' classify_ssd(shares, stem_number = 30)$category                # "Irregular"
+#'
+#' # A declining stand with a heavy open top class (> 50 cm): the open class
+#' # forms a second peak at the edge. Leaving it out of the shape rules
+#' # classifies the declining part.
+#' heavy_top <- c(200, 140, 95, 65, 45, 30, 20, 14, 10, 70)
+#' classify_ssd(heavy_top, stem_number = 689)$category            # "Bimodal"
+#' classify_ssd(heavy_top, stem_number = 689,
+#'              exclude_open_class = TRUE)$category               # "Reverse-J"
 #' @export
 classify_ssd <- function(ssd_abs,
                           stem_number,
                           threshold_secondary = 0.15,
                           sparse_limit        = 50,
-                          class1_dom_limit    = 0.90) {
+                          class1_dom_limit    = 0.90,
+                          exclude_open_class  = FALSE) {
   # Negative or infinite entries gave a category without an error before
   # (plan items J-37 (2), J-38 (C)); NA stays "treated as 0".
   check_ssd_values_(ssd_abs, "ssd_abs", "classify_ssd")
-  n_min <- 3L
+  if (!is.logical(exclude_open_class) || length(exclude_open_class) != 1L ||
+      is.na(exclude_open_class)) {
+    stop("classify_ssd(): `exclude_open_class` must be TRUE or FALSE.",
+         call. = FALSE)
+  }
+  n_min <- if (exclude_open_class) 4L else 3L
   if (length(ssd_abs) < n_min) {
     stop(sprintf(paste0(
       "classify_ssd(): `ssd_abs` has %d classes; peak detection needs at ",
-      "least %d."), length(ssd_abs), n_min),
+      "least %d%s."), length(ssd_abs), n_min,
+      if (exclude_open_class) " with exclude_open_class = TRUE" else ""),
       call. = FALSE)
   }
 
@@ -2279,7 +2318,12 @@ classify_ssd <- function(ssd_abs,
                 secondary_peak_ratio = NA_real_))
   }
 
-  s     <- smooth_ssd_(rel)
+  # Decision R-3 (2026-11-30): by default the open top class takes part in
+  # the shape rules (= Appendix S4.2); on request it is left out, as if the
+  # class grid ended at the last closed class (edge effect, see Details).
+  shape <- if (exclude_open_class) rel[-length(rel)] else rel
+
+  s     <- smooth_ssd_(shape)
   peaks <- find_ssd_peaks_(s)
   n_p   <- length(peaks)
 
@@ -2299,7 +2343,7 @@ classify_ssd <- function(ssd_abs,
   }
 
   dominant_pos <- peaks[which.max(s[peaks])]
-  rho          <- cor(seq_along(rel), rel, method = "spearman")
+  rho          <- cor(seq_along(shape), shape, method = "spearman")
 
   if (dominant_pos == 1L && !is.na(rho) && rho < -0.80) {
     return(list(category = "Reverse-J", n_peaks = 1L,

@@ -196,6 +196,45 @@ test_that("classify_ssd decides sparsity from stem_number only, and an empty SSD
                    "Irregular")
 })
 
+test_that("classify_ssd: exclude_open_class leaves the open top class out of the shape rules (R-3)", {
+  # Declining stand with a heavy open class: second peak at the edge
+  heavy_bimodal <- c(200, 140, 95, 65, 45, 30, 20, 14, 10, 70)
+  def <- classify_ssd(heavy_bimodal, stem_number = 689)
+  expect_identical(def$category, "Bimodal")          # default = Appendix S4.2
+  expect_identical(as.integer(def$n_peaks), 2L)
+  exc <- classify_ssd(heavy_bimodal, stem_number = 689, exclude_open_class = TRUE)
+  expect_identical(exc$category, "Reverse-J")
+  expect_identical(as.integer(exc$n_peaks), 1L)
+  expect_lt(abs(exc$spearman_rho - (-1)), 1e-12)     # classes 1-9 strictly decreasing
+  # the first-class share still uses all classes
+  expect_lt(abs(exc$class1_prop - 200 / 689), 1e-15)
+
+  # Declining stand whose open class lowers the Spearman rho to -0.78 (> -0.80)
+  heavy_unimodal <- c(300, 167, 93, 51, 29, 16, 9, 5, 10, 40)
+  def2 <- classify_ssd(heavy_unimodal, stem_number = 720)
+  expect_identical(def2$category, "Unimodal")
+  expect_gt(def2$spearman_rho, -0.80)
+  exc2 <- classify_ssd(heavy_unimodal, stem_number = 720, exclude_open_class = TRUE)
+  expect_identical(exc2$category, "Reverse-J")
+  expect_lt(abs(exc2$spearman_rho - cor(1:9, heavy_unimodal[1:9], method = "spearman")), 1e-12)
+})
+
+test_that("classify_ssd: exclude_open_class does not change stands without an open-class effect", {
+  for (ssd in list(c(400, 200, 100, 50, 20, 10, 5, 2, 1, 0),
+                   c(5, 20, 60, 100, 60, 20, 5, 2, 1, 0),
+                   c(50, 30, 10, 5, 20, 60, 40, 15, 5, 2))) {
+    expect_identical(classify_ssd(ssd, sum(ssd), exclude_open_class = TRUE)$category,
+                     classify_ssd(ssd, sum(ssd))$category)
+  }
+  # the default is FALSE: same list as without the argument
+  expect_identical(classify_ssd(c(200, 140, 95, 65, 45, 30, 20, 14, 10, 70), 689),
+                   classify_ssd(c(200, 140, 95, 65, 45, 30, 20, 14, 10, 70), 689,
+                                exclude_open_class = FALSE))
+  expect_error(classify_ssd(c(10, 5, 2), 100, exclude_open_class = TRUE), "at least 4")
+  expect_error(classify_ssd(c(10, 5, 2, 1), 100, exclude_open_class = NA),
+               "must be TRUE or FALSE")
+})
+
 test_that("classify_ssd with very few stems returns Irregular", {
   ssd <- c(5, 3, 1, 0, 1, 0, 0, 0, 0, 0)
   result <- classify_ssd(ssd_abs = ssd, stem_number = 10)

@@ -9,7 +9,8 @@ classify_ssd(
   stem_number,
   threshold_secondary = 0.15,
   sparse_limit = 50,
-  class1_dom_limit = 0.9
+  class1_dom_limit = 0.9,
+  exclude_open_class = FALSE
 )
 }
 \arguments{
@@ -32,6 +33,11 @@ Irregular. Default `50`.}
 \item{class1_dom_limit}{Numeric. Stands where the first DBH class holds
 more than this fraction of total stems are classified Irregular. Default
 `0.90`.}
+
+\item{exclude_open_class}{Logical. If `TRUE`, the last class (the open top
+class) is left out of the shape rules: smoothing, peak detection,
+secondary-peak ratio and Spearman correlation (see Details, edge
+effect). Default `FALSE` (all classes used, as in Appendix S4.2).}
 }
 \value{
 Named list with components:
@@ -41,7 +47,9 @@ Named list with components:
     \item{n_peaks}{Integer. Number of local maxima detected (NA if
       Irregular due to sparsity or an empty SSD).}
     \item{spearman_rho}{Numeric. Spearman rank correlation of stem counts
-      vs DBH class index across all classes (NA if Irregular or Bimodal).}
+      vs DBH class index across the classes used by the shape rules (all
+      classes, or all but the last with `exclude_open_class = TRUE`; NA if
+      Irregular or Bimodal).}
     \item{class1_prop}{Numeric. Proportion of stems in the first DBH class.}
     \item{secondary_peak_ratio}{Numeric. Height ratio of secondary to
       primary smoothed peak (0 if fewer than 2 peaks; NA if Irregular).}
@@ -77,8 +85,26 @@ Classifies a stem size distribution into one of four
   a stand is too sparse to classify is decided only from `stem_number`,
   never from the sum of `ssd_abs`.
 
+  \strong{The open top class (edge effect).} The last class is usually
+  open (with the default classes: all stems above 50 cm, represented by
+  55 cm). It collects every large tree, however large, so it can hold more
+  stems than the 45-50 cm class although the stand thins out towards large
+  diameters. Because the last class is at the edge of the vector, it
+  counts as a peak as soon as it is higher than the class before it. A
+  heavy open class can therefore turn a reverse-J stand into "Bimodal"
+  (second peak at the open class) or, through the Spearman correlation,
+  into "Unimodal". The default (`exclude_open_class = FALSE`) keeps the
+  open class in all rules, as in Appendix S4.2 of Hiltner et al., so that
+  the package reproduces the paper. With `exclude_open_class = TRUE` the
+  shape rules (smoothing, peak detection, secondary-peak ratio and the
+  Spearman correlation) use all classes except the last one, as if the
+  class grid ended at the last closed class; the sparse-stand rule, the
+  empty-SSD check and the first-class share still use all classes.
+  Compare both settings when many stands have a heavy open class.
+
   \strong{Inputs that stop with an error:} negative or infinite values in
-  `ssd_abs`, and fewer than 3 classes.
+  `ssd_abs`, and fewer than 3 classes (4 with
+  `exclude_open_class = TRUE`).
 }
 \examples{
 # Reverse-J stand: most stems in the smallest class, declining monotonically
@@ -92,4 +118,12 @@ classify_ssd(c(50, 30, 10, 5, 20, 60, 40, 15, 5, 2), stem_number = 237)
 shares <- c(400, 200, 100, 50, 20, 10, 5, 2, 1, 0) / 788
 classify_ssd(shares * (1 - 1e-7), stem_number = 788)$category  # "Reverse-J"
 classify_ssd(shares, stem_number = 30)$category                # "Irregular"
+
+# A declining stand with a heavy open top class (> 50 cm): the open class
+# forms a second peak at the edge. Leaving it out of the shape rules
+# classifies the declining part.
+heavy_top <- c(200, 140, 95, 65, 45, 30, 20, 14, 10, 70)
+classify_ssd(heavy_top, stem_number = 689)$category            # "Bimodal"
+classify_ssd(heavy_top, stem_number = 689,
+             exclude_open_class = TRUE)$category               # "Reverse-J"
 }
