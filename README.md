@@ -21,14 +21,14 @@ Neural networks are powerful tools, but their complexity can make them difficult
 - **`run_feature_set_sensitivity_training()`**: Automates the process of retraining models on different subsets of features to systematically test for model parsimony.
 - **`plot_feature_set_val_loss_heatmap()`**: Visualizes the results of `run_feature_set_sensitivity_training()` as a heatmap of minimum validation loss per feature set, ordered from best to worst performing and annotated with global feature importance.
 - **`generate_feature_set_prediction_plots()`**: Batch-processes all feature-set training results, calling `analyze_and_visualize_predictions()` for each model to produce a complete set of per-feature-set evaluation outputs in separate subdirectories.
-- **`analyze_and_visualize_predictions()`**: Generates diagnostic plots and statistics (R², RMSE, KL divergence per class) for a deep evaluation of model performance.
+- **`analyze_and_visualize_predictions()`**: Generates diagnostic plots and statistics (R², RMSE, MSE and MAE per stand and per DBH class) for a deep evaluation of model performance. Its per-class KL column does not measure how well an SSD is predicted (see Known issues in [NEWS.md](NEWS.md)).
 - **`kl_divergence_metric()`**: Row-wise Kullback-Leibler divergence loss, usable as a custom `metric_function` in all sensitivity functions.
 
 ### Forest Structure Analysis (v0.2.0)
 
 These functions require no Python/Keras environment and operate on stem size distributions (SSDs) as pure R computations. They complement the sensitivity analysis workflow by enabling ecological interpretation of model predictions.
 
-- **`generate_ssd_weibull()` / `generate_ssd_reverse_j()` / `generate_ssd_bimodal()`**: Generate theoretical reference SSDs for three canonical forest archetypes (even-aged, all-aged selection forest, two-cohort) given a target stem density and basal area. A constrained least-squares solver guarantees exact conservation of both N and BA.
+- **`generate_ssd_weibull()` / `generate_ssd_reverse_j()` / `generate_ssd_bimodal()`**: Generate theoretical reference SSDs for three canonical forest archetypes (even-aged, all-aged selection forest, two-cohort) given a target stem density and basal area. A constrained least-squares solver meets the target N and BA exactly when they are possible with the 10 DBH classes (quadratic mean diameter between 9.75 and 55 cm); to do so it can bend the shape, so check each result with `classify_ssd()` (see Known issues in [NEWS.md](NEWS.md)).
 - **`classify_ssd()`**: Classifies an observed or predicted SSD into one of four ecological archetypes (Unimodal, Reverse-J, Bimodal, Irregular) based on peak detection and Spearman rank correlation. Useful for building archetype-level confusion tables across a test set.
 - **`compute_prediction_metrics()`**: Computes a comprehensive four-metric tibble (KL divergence, Jensen-Shannon divergence, RMSE, R²) for batch evaluation of model predictions. Complements the visual diagnostics in `analyze_and_visualize_predictions()`.
 - **`jsd_divergence()`**: Symmetric, bounded [0, ln 2] Jensen-Shannon divergence between two probability vectors. Unlike KL divergence, JSD is robust to zero predictions and directly comparable across stands with different stem densities and structures.
@@ -110,7 +110,7 @@ ssd_bimodal   <- generate_ssd_bimodal(r1 = 0.5, r2 = 1.5,
 
 # Classify each into an ecological archetype
 classify_ssd(ssd_weibull,   stem_number = N)$category  # "Unimodal"
-classify_ssd(ssd_reverse_j, stem_number = N)$category  # "Reverse-J"
+classify_ssd(ssd_reverse_j, stem_number = N)$category  # "Bimodal": the solver bends the tail upwards (known issue, see NEWS.md)
 classify_ssd(ssd_bimodal,   stem_number = N)$category  # "Bimodal"
 
 # Compare two SSDs using Jensen-Shannon divergence (symmetric, bounded [0, ln2])
