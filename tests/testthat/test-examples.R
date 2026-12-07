@@ -21,8 +21,10 @@ library(deepReveal)
 
 # Fails if any element of `object` differs from `expected` by more than `tol`.
 expect_abs_close <- function(object, expected, tol) {
-  diff <- max(abs(as.numeric(object) - as.numeric(expected)))
-  expect_lte(diff, tol)
+  object <- as.numeric(object)
+  expected <- as.numeric(expected)
+  expect_identical(length(object), length(expected))
+  expect_lte(max(abs(object - expected)), tol)
 }
 
 # Hand reference for KL(P || Q) in nats with additive smoothing `s`.
