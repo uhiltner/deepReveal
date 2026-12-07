@@ -141,6 +141,28 @@ test_that("classify_ssd categorises a bimodal SSD correctly", {
   expect_false(identical(higher$category, "Bimodal"))
 })
 
+test_that("classify_ssd: the default secondary-peak threshold 0.15 decides between two vectors (J-38 C)", {
+  # The documented bimodal example has a secondary-peak ratio of 1.0, so it
+  # cannot test the default 0.15. Two vectors with ratios on both sides of it:
+  # smoothed class 1 = (100 + 80) / 2 = 90 in both;
+  # smoothed class 6 = (10 + 20 + 26) / 3 = 56 / 3 -> ratio 0.2074
+  above <- c(100, 80, 40, 15, 10, 20, 26, 8, 4, 2)
+  # smoothed class 6 = (10 + 12 + 16) / 3 = 38 / 3 -> ratio 0.1407
+  below <- c(100, 80, 40, 15, 10, 12, 16, 5, 2, 1)
+
+  ra <- classify_ssd(above, stem_number = sum(above))
+  rb <- classify_ssd(below, stem_number = sum(below))
+  expect_lt(abs(ra$secondary_peak_ratio - (56 / 3) / 90), 1e-12)
+  expect_lt(abs(rb$secondary_peak_ratio - (38 / 3) / 90), 1e-12)
+  expect_identical(ra$category, "Bimodal")
+  expect_identical(rb$category, "Reverse-J")
+  # moving the threshold across each ratio flips the call
+  expect_identical(classify_ssd(above, sum(above), threshold_secondary = 0.21)$category,
+                   "Reverse-J")
+  expect_identical(classify_ssd(below, sum(below), threshold_secondary = 0.14)$category,
+                   "Bimodal")
+})
+
 test_that("classify_ssd categorises a single-cohort SSD as Unimodal", {
   ssd <- c(5, 20, 60, 100, 60, 20, 5, 2, 1, 0)
   result <- classify_ssd(ssd_abs = ssd, stem_number = 273)
