@@ -313,9 +313,9 @@ behaviour can give a different result, an error or a warning:
   targets that are not one positive, finite number; `dbh_rep` and
   `breaks_cm` that describe different classes (for example different
   lengths, or a class diameter outside its class).
-- `generate_ssd_weibull()` and `generate_ssd_bimodal()`: new argument
-  `theta_cm`, the DBH where the Weibull distribution starts (default 8 cm,
-  `SG_DBH_THETA`, as before).
+- `generate_ssd_weibull()`: new argument `theta_cm`, the DBH where the
+  Weibull distribution starts (default 8 cm, `SG_DBH_THETA`, as before), as
+  `generate_ssd_bimodal()` already had.
 - `classify_ssd()`: new argument `exclude_open_class` (default `FALSE`, as
   before). With `TRUE`, the open top class (> 50 cm) is left out of the
   shape rules, so many large trees in that class no longer form an extra
