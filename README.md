@@ -126,6 +126,29 @@ compute_prediction_metrics(
 )
 ```
 
+## Scope and limitations
+
+**What the package does.** `deepReveal` evaluates and interprets models whose output is a distribution over classes, such as a stem size distribution (SSD, stems per diameter class). Workflows 1-3 (permutation feature importance, feature value sensitivity, feature-set comparison) need a Keras model saved as a `.keras` file and an `.RData` file with a list that holds `test_data`, `input_features` and `target_features` (plus `train_data` and `val_data` for training). Workflow 4 (pure R) classifies SSDs into four archetypes, generates reference SSDs for a target stem density (N) and basal area (BA), and computes per-stand prediction metrics.
+
+**What the package does not check.** The functions compute what you ask for; they do not check that the question makes sense. In particular, they do not check:
+
+- that your inputs are on the same scale as the data the model was trained on (for example min-max scaled with the same minimum and maximum), or within the training range;
+- that class shares, stem counts and stem densities belong together: `compute_prediction_metrics()` assumes that the observed values and `N_total` are on the same scale (both shares, or both stems per hectare), and `classify_ssd()` takes `stem_number` as given;
+- that observed and predicted vectors have the same length and class order;
+- that the model is valid for the stands you apply it to; importance and sensitivity results describe the model, not the forest;
+- that the reference SSDs are ecologically plausible: the generators do not check that the returned shape is the named archetype, or that the N and BA targets are possible with the DBH classes;
+- units: nothing is converted (per plot versus per hectare, cm versus m).
+
+**Assumptions in Workflow 4.** The defaults use the 10 DBH classes of `SG_DBH_BREAKS`: 8-11.5 cm, 11.5-15 cm, 5-cm classes from 15 to 50 cm, and an open class above 50 cm, represented by 55 cm. The thresholds of `classify_ssd()` were set for these classes, and the open top class is treated like the others, so many large trees can form an extra peak there. `generate_ssd_weibull()` always starts the distribution at 8 cm (`SG_DBH_THETA`).
+
+**Statistical limits.** `permutation_feature_importance()` reports the mean change over `n_permutations` (default 5) without a measure of spread; the ranks of less important features can change with the seed, so use more permutations and compare seeds. KL divergence depends on the smoothing constant when classes are empty; compare KL values only if they were computed with the same `smoothing_value`.
+
+Known bugs, the versions they affect, who is affected and their fix status are listed in [NEWS.md](NEWS.md) under "Known issues".
+
+## Report a bug
+
+Found a wrong result, an error or a misleading help page? Please open an issue at <https://github.com/uhiltner/deepReveal/issues>; the template asks for the package and R versions, a minimal example, and the expected and the actual result.
+
 ## Citation
 
 The archived v0.1.0 release is available on Zenodo:
