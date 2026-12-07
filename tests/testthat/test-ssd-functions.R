@@ -217,6 +217,30 @@ test_that("generators: targets just inside the class-diameter range are met with
   expect_length(outside$warnings, 1)
 })
 
+test_that("generate_ssd_bimodal reports the Weibull fallback with a warning and an attribute (M2)", {
+  # 1200 stems/ha, 15 m2/ha: understory mode 6.3 cm < theta_cm + sigma.
+  # v0.2.0 returned the Weibull SSD without any notice.
+  fb <- with_warnings(generate_ssd_bimodal(N_target = 1200, BA_target = 15))
+  expect_length(fb$warnings, 1)
+  expect_true(grepl("two cohorts cannot be separated", fb$warnings[1], fixed = TRUE))
+  expect_true(grepl("understory mode (r1 x dG = 6.31 cm)", fb$warnings[1], fixed = TRUE))
+  expect_identical(attr(fb$value, "weibull_fallback"), TRUE)
+  expect_identical(attr(fb$value, "targets_met"), TRUE)
+  expect_identical(attr(fb$value, "realised_shape"), "Reverse-J")
+  # the returned SSD is the Weibull (c = 2.5) SSD for the same targets
+  expect_identical(as.numeric(fb$value),
+                   as.numeric(generate_ssd_weibull(2.5, 1200, 15)))
+  # modes too close: r1 = 0.9, r2 = 1.1 are 0.2 dG apart < 2.5 x 0.12 dG
+  close <- with_warnings(generate_ssd_bimodal(r1 = 0.9, r2 = 1.1,
+                                              N_target = 400, BA_target = 28))
+  expect_true(grepl("less than 2.5 x sigma", close$warnings[1], fixed = TRUE))
+  expect_identical(attr(close$value, "weibull_fallback"), TRUE)
+  # no fallback: FALSE and no warning
+  ok <- with_warnings(generate_ssd_bimodal(N_target = 800, BA_target = 35))
+  expect_length(ok$warnings, 0)
+  expect_identical(attr(ok$value, "weibull_fallback"), FALSE)
+})
+
 test_that("generators stop on targets that are not one positive number", {
   expect_error(generate_ssd_weibull(2.5, 0, 28), "must each be one positive, finite number")
   expect_error(generate_ssd_reverse_j(1.3, 400, -1), "must each be one positive, finite number")

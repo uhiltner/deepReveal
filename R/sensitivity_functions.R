@@ -2857,7 +2857,11 @@ generate_ssd_reverse_j <- function(q, N_target, BA_target,
 #'   }
 #'   Falls back to a Weibull (c = 2.5) when the understory mode falls below
 #'   `theta_cm + sigma` (below the measurement threshold) or when mode
-#'   separation is < 2.5 * sigma (valley not statistically distinct).
+#'   separation is < 2.5 * sigma (valley not statistically distinct). The
+#'   fallback gives a warning that names the reason, and the result carries
+#'   the attribute `weibull_fallback = TRUE` (`FALSE` otherwise). Example:
+#'   1200 stems/ha with 15 m\eqn{^2}/ha (quadratic mean diameter 12.6 cm)
+#'   puts the understory mode at 6.3 cm, below the 8 cm threshold.
 #' @inheritSection generate_ssd_weibull Realised shape and impossible targets
 #' @param r1 Numeric. Mode ratio for understory cohort relative to dG
 #'   (r1 < 1). Default: 0.50.
@@ -2877,12 +2881,30 @@ generate_ssd_reverse_j <- function(q, N_target, BA_target,
 #' @param theta_cm Numeric. Minimum measured DBH (cm); understory mode must
 #'   exceed `theta_cm + sigma` to avoid the Weibull fallback.
 #'   Default: [SG_DBH_THETA].
-#' @inherit generate_ssd_weibull return
+#' @return Numeric vector (length = `length(dbh_rep)`) of stems/ha per class,
+#'   with the attributes `realised_shape`, `ba_realised` and `targets_met`
+#'   (described in [generate_ssd_weibull()]) and
+#'   \describe{
+#'     \item{weibull_fallback}{Logical. `TRUE` if the two cohorts could not
+#'       be separated and a Weibull SSD was returned instead (with a
+#'       warning); `FALSE` otherwise.}
+#'   }
+#'   The attributes do not change the stem numbers; they are dropped by
+#'   `c()` and `as.numeric()`.
 #' @importFrom stats pnorm
 #' @seealso [generate_ssd_weibull()], [generate_ssd_reverse_j()],
 #'   [classify_ssd()], [SG_DBH_MIDPOINTS], [SG_DBH_BREAKS], [SG_DBH_THETA].
 #' @examples
-#' generate_ssd_bimodal(r1 = 0.50, r2 = 1.50, N_target = 800, BA_target = 35)
+#' two_cohort <- generate_ssd_bimodal(r1 = 0.50, r2 = 1.50,
+#'                                    N_target = 800, BA_target = 35)
+#' attr(two_cohort, "realised_shape")    # "Bimodal"
+#' attr(two_cohort, "weibull_fallback")  # FALSE
+#'
+#' # 1200 stems/ha with 15 m2/ha: the cohorts cannot be separated; the
+#' # function warns and returns a Weibull SSD
+#' dense <- suppressWarnings(generate_ssd_bimodal(N_target = 1200, BA_target = 15))
+#' attr(dense, "weibull_fallback")       # TRUE
+#' attr(dense, "realised_shape")         # "Reverse-J"
 #' @export
 generate_ssd_bimodal <- function(r1 = 0.50, r2 = 1.50,
                                   sigma_frac = 0.12,
@@ -2897,15 +2919,32 @@ generate_ssd_bimodal <- function(r1 = 0.50, r2 = 1.50,
   mu2   <- r2 * dG
   sigma <- sigma_frac * dG
 
-  fallback_needed <- (mu1 < theta_cm + sigma) || ((mu2 - mu1) < 2.5 * sigma)
-  if (fallback_needed) {
+  too_small  <- mu1 < theta_cm + sigma
+  too_close  <- (mu2 - mu1) < 2.5 * sigma
+  if (too_small || too_close) {
+    # The fallback is reported, not silent (review finding M2, plan J-15).
+    reason <- if (too_small) {
+      sprintf(paste0("the understory mode (r1 x dG = %.2f cm) lies below ",
+                     "theta_cm + sigma (%.2f cm)"), mu1, theta_cm + sigma)
+    } else {
+      sprintf(paste0("the two modes (%.2f and %.2f cm) are less than ",
+                     "2.5 x sigma (%.2f cm) apart"), mu1, mu2, 2.5 * sigma)
+    }
+    warning(sprintf(paste0(
+      "generate_ssd_bimodal(): the two cohorts cannot be separated for ",
+      "N = %g stems/ha and BA = %g m2/ha (quadratic mean diameter %.2f cm): ",
+      "%s. A Weibull SSD (c_shape = 2.5) is returned instead (attribute ",
+      "weibull_fallback = TRUE)."),
+      N_target, BA_target, dG, reason), call. = FALSE)
     b_fb <- siipilehto_scale_(d_gM = dG, c_shape = 2.5)
     p_fb <- weibull_class_probs_(b_fb, 2.5, theta = theta_cm,
                                   breaks_cm = breaks_cm)
     n <- cao_baldwin_solver_(p_fb * N_target, N_target, BA_target,
                              midpoints_cm = dbh_rep)
-    return(finish_generated_ssd_(n, N_target, BA_target, dbh_rep,
-                                 "generate_ssd_bimodal"))
+    n <- finish_generated_ssd_(n, N_target, BA_target, dbh_rep,
+                               "generate_ssd_bimodal")
+    attr(n, "weibull_fallback") <- TRUE
+    return(n)
   }
 
   gauss_class_probs <- function(mu, sigma, breaks) {
@@ -2923,7 +2962,10 @@ generate_ssd_bimodal <- function(r1 = 0.50, r2 = 1.50,
 
   n <- cao_baldwin_solver_(p_mix * N_target, N_target, BA_target,
                            midpoints_cm = dbh_rep)
-  finish_generated_ssd_(n, N_target, BA_target, dbh_rep, "generate_ssd_bimodal")
+  n <- finish_generated_ssd_(n, N_target, BA_target, dbh_rep,
+                             "generate_ssd_bimodal")
+  attr(n, "weibull_fallback") <- FALSE
+  n
 }
 
 

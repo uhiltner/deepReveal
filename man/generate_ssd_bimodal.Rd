@@ -45,22 +45,15 @@ Default: [SG_DBH_THETA].}
 }
 \value{
 Numeric vector (length = `length(dbh_rep)`) of stems/ha per class,
-  with three attributes:
+  with the attributes `realised_shape`, `ba_realised` and `targets_met`
+  (described in [generate_ssd_weibull()]) and
   \describe{
-    \item{realised_shape}{Character. Category of [classify_ssd()] for the
-      returned SSD (`stem_number = N_target`, default thresholds):
-      "Unimodal", "Reverse-J", "Bimodal" or "Irregular". It can differ
-      from the archetype in the generator's name.}
-    \item{ba_realised}{Numeric. Basal area of the returned SSD
-      (m\eqn{^2}/ha), computed with `dbh_rep`.}
-    \item{targets_met}{Logical. `TRUE` if N and BA equal their targets
-      (relative error at most `1e-6`); `FALSE`, with a warning, if the
-      targets cannot both be met.}
+    \item{weibull_fallback}{Logical. `TRUE` if the two cohorts could not
+      be separated and a Weibull SSD was returned instead (with a
+      warning); `FALSE` otherwise.}
   }
-  The attributes do not change the stem numbers: `sum()`, arithmetic,
-  plots and [classify_ssd()] work as before. They are printed with the
-  vector, kept by arithmetic (e.g. `ssd / sum(ssd)`) and dropped by `c()`
-  and `as.numeric()`.
+  The attributes do not change the stem numbers; they are dropped by
+  `c()` and `as.numeric()`.
 }
 \description{
 Forward generator for two-cohort stand structures with distinct
@@ -83,7 +76,11 @@ Forward generator for two-cohort stand structures with distinct
   }
   Falls back to a Weibull (c = 2.5) when the understory mode falls below
   `theta_cm + sigma` (below the measurement threshold) or when mode
-  separation is < 2.5 * sigma (valley not statistically distinct).
+  separation is < 2.5 * sigma (valley not statistically distinct). The
+  fallback gives a warning that names the reason, and the result carries
+  the attribute `weibull_fallback = TRUE` (`FALSE` otherwise). Example:
+  1200 stems/ha with 15 m\eqn{^2}/ha (quadratic mean diameter 12.6 cm)
+  puts the understory mode at 6.3 cm, below the 8 cm threshold.
 }
 \section{Realised shape and impossible targets}{
 
@@ -111,7 +108,16 @@ Forward generator for two-cohort stand structures with distinct
 }
 
 \examples{
-generate_ssd_bimodal(r1 = 0.50, r2 = 1.50, N_target = 800, BA_target = 35)
+two_cohort <- generate_ssd_bimodal(r1 = 0.50, r2 = 1.50,
+                                   N_target = 800, BA_target = 35)
+attr(two_cohort, "realised_shape")    # "Bimodal"
+attr(two_cohort, "weibull_fallback")  # FALSE
+
+# 1200 stems/ha with 15 m2/ha: the cohorts cannot be separated; the
+# function warns and returns a Weibull SSD
+dense <- suppressWarnings(generate_ssd_bimodal(N_target = 1200, BA_target = 15))
+attr(dense, "weibull_fallback")       # TRUE
+attr(dense, "realised_shape")         # "Reverse-J"
 }
 \seealso{
 [generate_ssd_weibull()], [generate_ssd_reverse_j()],
