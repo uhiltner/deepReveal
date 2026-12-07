@@ -217,6 +217,26 @@ test_that("generators: targets just inside the class-diameter range are met with
   expect_length(outside$warnings, 1)
 })
 
+test_that("generators work on a grid with 2 classes; realised_shape is NA there (MF-1)", {
+  # With 2 classes, N and BA fix the two stem numbers:
+  # n1 + n2 = 300 and pi / 4 * (0.12^2 * n1 + 0.30^2 * n2) = 10.
+  # v0.2.0 returned them; 6974c97 stopped with an error of classify_ssd().
+  g <- c(12, 30); b <- c(8, 20, Inf)
+  n2 <- (10 / (pi / 4) - 0.12^2 * 300) / (0.30^2 - 0.12^2)
+  by_hand <- c(300 - n2, n2)
+  for (r in list(with_warnings(generate_ssd_weibull(2.5, 300, 10, dbh_rep = g, breaks_cm = b)),
+                 with_warnings(generate_ssd_reverse_j(1.5, 300, 10, dbh_rep = g)),
+                 with_warnings(generate_ssd_bimodal(r1 = 0.6, r2 = 1.5, N_target = 300,
+                                                    BA_target = 10, dbh_rep = g,
+                                                    breaks_cm = b)))) {
+    expect_length(r$warnings, 0)
+    expect_lt(max(abs(as.numeric(r$value) - by_hand)), 1e-8)
+    expect_lt(max(abs(as.numeric(r$value) - c(188.7249, 111.2751))), 1e-4)
+    expect_identical(attr(r$value, "realised_shape"), NA_character_)
+    expect_identical(attr(r$value, "targets_met"), TRUE)
+  }
+})
+
 test_that("generate_ssd_bimodal reports the Weibull fallback with a warning and an attribute (M2)", {
   # 1200 stems/ha, 15 m2/ha: understory mode 6.3 cm < theta_cm + sigma.
   # v0.2.0 returned the Weibull SSD without any notice.

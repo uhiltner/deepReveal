@@ -30,7 +30,8 @@ Last step of the three SSD generators (decision R-2 of
   2026-11-30, as Paper 1 fixes C2 and C3). The stem numbers are not
   changed. The function adds the attributes `realised_shape`
   ([classify_ssd()] of the result with `stem_number = N_target` and the
-  default thresholds), `ba_realised` and `targets_met`, and warns when N or
+  default thresholds; `NA` for grids with fewer than 3 classes),
+  `ba_realised` and `targets_met`, and warns when N or
   BA differs from its target by more than `tol` (relative error).
 }
 \keyword{internal}

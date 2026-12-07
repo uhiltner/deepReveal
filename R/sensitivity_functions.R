@@ -2631,7 +2631,8 @@ check_ssd_targets_ <- function(N_target, BA_target, fun) {
 #'   2026-11-30, as Paper 1 fixes C2 and C3). The stem numbers are not
 #'   changed. The function adds the attributes `realised_shape`
 #'   ([classify_ssd()] of the result with `stem_number = N_target` and the
-#'   default thresholds), `ba_realised` and `targets_met`, and warns when N or
+#'   default thresholds; `NA` for grids with fewer than 3 classes),
+#'   `ba_realised` and `targets_met`, and warns when N or
 #'   BA differs from its target by more than `tol` (relative error).
 #' @param n Numeric vector. Stems/ha per class from the solver.
 #' @param N_target Target stem density (stems/ha).
@@ -2666,7 +2667,13 @@ finish_generated_ssd_ <- function(n, N_target, BA_target, dbh_rep, fun,
       fun, N_target, BA_target, reason, n_realised, ba_realised),
       call. = FALSE)
   }
-  attr(n, "realised_shape") <- classify_ssd(n, stem_number = N_target)$category
+  # classify_ssd() needs at least 3 classes; a coarser grid (allowed by
+  # check_dbh_grid_()) gets NA instead of an error.
+  attr(n, "realised_shape") <- if (length(n) >= 3L) {
+    classify_ssd(n, stem_number = N_target)$category
+  } else {
+    NA_character_
+  }
   attr(n, "ba_realised")    <- ba_realised
   attr(n, "targets_met")    <- targets_met
   n
@@ -2731,7 +2738,8 @@ finish_generated_ssd_ <- function(n, N_target, BA_target, dbh_rep, fun,
 #'     \item{realised_shape}{Character. Category of [classify_ssd()] for the
 #'       returned SSD (`stem_number = N_target`, default thresholds):
 #'       "Unimodal", "Reverse-J", "Bimodal" or "Irregular". It can differ
-#'       from the archetype in the generator's name.}
+#'       from the archetype in the generator's name. `NA` for a grid with
+#'       fewer than 3 classes, which [classify_ssd()] cannot classify.}
 #'     \item{ba_realised}{Numeric. Basal area of the returned SSD
 #'       (m\eqn{^2}/ha), computed with `dbh_rep`.}
 #'     \item{targets_met}{Logical. `TRUE` if N and BA equal their targets

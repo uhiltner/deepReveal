@@ -44,7 +44,8 @@ Numeric vector (length = `length(dbh_rep)`) of stems/ha per class,
     \item{realised_shape}{Character. Category of [classify_ssd()] for the
       returned SSD (`stem_number = N_target`, default thresholds):
       "Unimodal", "Reverse-J", "Bimodal" or "Irregular". It can differ
-      from the archetype in the generator's name.}
+      from the archetype in the generator's name. `NA` for a grid with
+      fewer than 3 classes, which [classify_ssd()] cannot classify.}
     \item{ba_realised}{Numeric. Basal area of the returned SSD
       (m\eqn{^2}/ha), computed with `dbh_rep`.}
     \item{targets_met}{Logical. `TRUE` if N and BA equal their targets
