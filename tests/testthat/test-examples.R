@@ -8,6 +8,11 @@ library(deepReveal)
 # formula written out by hand in the test, not from package internals, and
 # key numbers are also pinned as literals so that a change is noticed.
 #
+# The examples added with the fixes of the development version (plain-vector
+# KL, smoothing 1e-6, a dropped NA row, class shares in classify_ssd() and
+# compute_prediction_metrics()) are tested here as well; each of these tests
+# fails on v0.2.0.
+#
 # Not tested here on purpose (known issues, see NEWS.md; fixes planned for
 # v0.3.0):
 #   - the shape of generate_ssd_reverse_j() output (it can bend upwards in the
@@ -56,6 +61,39 @@ test_that("kl_divergence_metric example: different distributions give the hand-c
   expect_abs_close(kl, 25.32843602, 1e-8)
 })
 
+test_that("kl_divergence_metric example: two plain vectors are one distribution each", {
+  kl_vec <- kl_divergence_metric(c(100, 0, 0, 0), c(0, 0, 0, 100))
+  # same as the one-row matrices above, not 0 (the v0.2.0 result)
+  expect_abs_close(kl_vec, kl_by_hand(c(100, 0, 0, 0), c(0, 0, 0, 100)), 1e-12)
+  expect_abs_close(kl_vec, 25.32843602, 1e-8)
+})
+
+test_that("kl_divergence_metric example: smoothing 1e-6 of the paper gives the hand-computed KL", {
+  true_y <- matrix(c(100,   0,  0,  0), nrow = 1)
+  pred_y <- matrix(c(  0,   0,  0, 100), nrow = 1)
+  kl6 <- kl_divergence_metric(true_y, pred_y, smoothing_value = 1e-6)
+  expect_abs_close(kl6, kl_by_hand(true_y, pred_y, s = 1e-6), 1e-12)
+  expect_abs_close(kl6, 18.42068002, 1e-8)
+})
+
+test_that("kl_divergence_metric example: a row with a missing value is dropped, with a warning", {
+  obs <- rbind(c(10, 20, 30, 40), c(5, NA, 5, 40))
+  prd <- rbind(c(12, 18, 30, 40), c(6, 49,  5, 40))
+  msgs <- character(0)
+  kl <- withCallingHandlers(
+    kl_divergence_metric(obs, prd),
+    warning = function(w) {
+      msgs <<- c(msgs, conditionMessage(w))
+      invokeRestart("muffleWarning")
+    }
+  )
+  # mean over row 1 only
+  expect_abs_close(kl, kl_by_hand(obs[1, ], prd[1, ]), 1e-15)
+  expect_abs_close(kl, 0.00283994745, 1e-11)
+  expect_length(msgs, 1)
+  expect_true(grepl("1 of 2 rows dropped", msgs[1], fixed = TRUE))
+})
+
 
 # --- jsd_divergence() ---------------------------------------------------------
 
@@ -99,6 +137,22 @@ test_that("classify_ssd example 2: two-cohort stand is Bimodal with two equal pe
   expect_abs_close(res$secondary_peak_ratio, 1, 1e-12)
   expect_abs_close(res$class1_prop, 50 / 237, 1e-15)
   expect_true(is.na(res$spearman_rho))
+})
+
+test_that("classify_ssd example 3: shares summing a hair below 1 give the stem-count result", {
+  counts <- c(400, 200, 100, 50, 20, 10, 5, 2, 1, 0)
+  shares <- counts / 788
+  res_sh <- classify_ssd(shares * (1 - 1e-7), stem_number = 788)
+  res_ct <- classify_ssd(counts, stem_number = 788)
+  expect_identical(res_sh$category, "Reverse-J")
+  expect_identical(res_sh$category, res_ct$category)
+  expect_identical(as.integer(res_sh$n_peaks), 1L)
+  expect_abs_close(res_sh$spearman_rho, -1, 1e-12)
+  expect_abs_close(res_sh$class1_prop, 400 / 788, 1e-14)
+  # sparsity comes from stem_number only: 30 stems/ha < 50 is Irregular
+  sparse <- classify_ssd(shares, stem_number = 30)
+  expect_identical(sparse$category, "Irregular")
+  expect_true(is.na(sparse$n_peaks))
 })
 
 
@@ -184,6 +238,29 @@ test_that("compute_prediction_metrics example: KL, JSD, RMSE and R2 equal their 
   expect_abs_close(m$r2,   1 - sum((obs - pred_abs)^2) / sum((obs - mean(obs))^2), 1e-15)
   # pinned values (stems/ha for RMSE)
   expect_abs_close(unlist(m), c(0.00736941956, 0.00207553504, 6.43307603, 0.99725813743), 1e-8)
+})
+
+test_that("compute_prediction_metrics example 2: observed shares give the formulas on the share scale", {
+  obs  <- c(400, 200, 100, 50, 20, 10, 5, 2, 1, 0)
+  pred <- c(0.52, 0.25, 0.11, 0.05, 0.025, 0.015,
+            0.01, 0.005, 0.003, 0.002)
+  sh <- obs / sum(obs) * (1 - 1e-7)          # sum a hair below 1
+  m  <- compute_prediction_metrics(sh, pred)
+
+  n_total  <- sum(sh)                         # default N_total, just below 1
+  pred_abs <- pred * n_total
+  p <- (sh / n_total + 1e-9) / sum(sh / n_total + 1e-9)
+  q <- (pred + 1e-9) / sum(pred + 1e-9)
+
+  expect_false(anyNA(unlist(m)))
+  expect_abs_close(m$kl,   sum(p * log(p / q)), 1e-15)
+  expect_abs_close(m$rmse, sqrt(mean((sh - pred_abs)^2)), 1e-15)
+  expect_abs_close(m$r2,   1 - sum((sh - pred_abs)^2) / sum((sh - mean(sh))^2), 1e-14)
+  # KL, JSD and R2 equal the stem-count example; RMSE is the count RMSE / 788
+  m_ct <- compute_prediction_metrics(obs, pred)
+  expect_abs_close(c(m$kl, m$jsd, m$r2), c(m_ct$kl, m_ct$jsd, m_ct$r2), 1e-12)
+  expect_abs_close(m$rmse, m_ct$rmse / 788, 1e-9)
+  expect_abs_close(unlist(m), c(0.00736941956, 0.00207553504, 0.00816380125, 0.99725813743), 1e-10)
 })
 
 
