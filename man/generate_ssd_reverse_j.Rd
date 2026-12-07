@@ -2,7 +2,7 @@
 % Please edit documentation in R/sensitivity_functions.R
 \name{generate_ssd_reverse_j}
 \alias{generate_ssd_reverse_j}
-\title{Generate a Reverse-J (de Liocourt) synthetic SSD with exact N and BA}
+\title{Generate a Reverse-J (de Liocourt) synthetic SSD for a target N and BA}
 \usage{
 generate_ssd_reverse_j(q, N_target, BA_target, dbh_rep = SG_DBH_MIDPOINTS)
 }
@@ -11,15 +11,33 @@ generate_ssd_reverse_j(q, N_target, BA_target, dbh_rep = SG_DBH_MIDPOINTS)
 1.2 = gentle decline (old selection forest), 1.5 = typical managed
 uneven-aged, 2.0 = steep reverse-J (dense regeneration).}
 
-\item{N_target}{Numeric. Target stem density (stems/ha).}
+\item{N_target}{Numeric. Target stem density (stems/ha), one positive
+number.}
 
-\item{BA_target}{Numeric. Target basal area (m\eqn{^2}/ha).}
+\item{BA_target}{Numeric. Target basal area (m\eqn{^2}/ha), one positive
+number.}
 
 \item{dbh_rep}{Numeric vector. Class representative diameters (cm),
 increasing. Default: [SG_DBH_MIDPOINTS].}
 }
 \value{
-Numeric vector (length = `length(dbh_rep)`) of stems/ha per class.
+Numeric vector (length = `length(dbh_rep)`) of stems/ha per class,
+  with three attributes:
+  \describe{
+    \item{realised_shape}{Character. Category of [classify_ssd()] for the
+      returned SSD (`stem_number = N_target`, default thresholds):
+      "Unimodal", "Reverse-J", "Bimodal" or "Irregular". It can differ
+      from the archetype in the generator's name.}
+    \item{ba_realised}{Numeric. Basal area of the returned SSD
+      (m\eqn{^2}/ha), computed with `dbh_rep`.}
+    \item{targets_met}{Logical. `TRUE` if N and BA equal their targets
+      (relative error at most `1e-6`); `FALSE`, with a warning, if the
+      targets cannot both be met.}
+  }
+  The attributes do not change the stem numbers: `sum()`, arithmetic,
+  plots and [classify_ssd()] work as before. They are printed with the
+  vector, kept by arithmetic (e.g. `ssd / sum(ssd)`) and dropped by `c()`
+  and `as.numeric()`.
 }
 \description{
 Forward generator for uneven-aged or reverse-J stand structures
@@ -27,15 +45,53 @@ Forward generator for uneven-aged or reverse-J stand structures
   \enumerate{
     \item De Liocourt seed: N_i = N1 * q^(-(i-1)), with N1 chosen so the
       total equals N_target exactly.
-    \item Cao-Baldwin 2-constraint CLS enforces exact N and BA.
+    \item Cao-Baldwin 2-constraint CLS meets N and BA exactly, whenever
+      this is possible with the DBH classes.
+    \item The realised shape of the result is classified and returned with
+      it, and targets that cannot be met are flagged.
   }
   Note: q is an independent structural design parameter controlling the
   steepness of the reverse-J curve. The same (N, BA) pair is consistent with
   different q values (Murphy & Farrar 1982), so q must be supplied as a
-  separate structural axis.
+  separate structural axis. A geometric series with a given q holds a
+  given basal area; if `BA_target` is much larger, the solver raises the
+  large classes and the result is no longer a reverse-J (for example
+  q = 1.3, 400 stems/ha: 20 m\eqn{^2}/ha stays "Reverse-J",
+  28 m\eqn{^2}/ha becomes "Bimodal"). Check `attr(x, "realised_shape")`.
 }
+\section{Realised shape and impossible targets}{
+
+  To meet N and BA exactly, the solver changes the stem numbers of the
+  seed distribution, most of all in the large classes (their trees have
+  the largest basal area). The result can therefore have another shape
+  than the archetype the generator is named after: for example, a
+  reverse-J whose large classes rise again, or a Weibull with a second
+  bump in the open top class. The generators keep N and BA exact and
+  report the shape the stand really has, in the attribute
+  `realised_shape` ([classify_ssd()] of the result), so that a set of
+  reference stands can be described by its realised shape rather than by
+  the generator's name, as in Appendix S4 of Hiltner et al. (decision
+  R-2).
+
+  N and BA can both be met only if the quadratic mean diameter
+  `stand_qmd(N_target, BA_target)` lies between the smallest and the
+  largest class diameter (9.75 and 55 cm with the default classes): a
+  stand cannot have a smaller mean diameter than its smallest class, or a
+  larger one than its largest. Otherwise the generator warns and returns
+  an SSD with the right N but another BA, flagged by
+  `targets_met = FALSE`. Such a stand is not a valid reference for these
+  targets; leave it out of a reference set (Paper 1 excluded these
+  stands).
+}
+
 \examples{
 generate_ssd_reverse_j(q = 1.5, N_target = 800, BA_target = 32)
+
+# The same q with more basal area than the series can hold bends the shape
+attr(generate_ssd_reverse_j(q = 1.3, N_target = 400, BA_target = 20),
+     "realised_shape")        # "Reverse-J"
+attr(generate_ssd_reverse_j(q = 1.3, N_target = 400, BA_target = 28),
+     "realised_shape")        # "Bimodal": the large classes rise again
 }
 \references{
 Murphy & Farrar (1982) Forest Science.

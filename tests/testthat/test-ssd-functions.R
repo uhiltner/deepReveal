@@ -143,6 +143,88 @@ test_that("generate_ssd_weibull: theta_cm sets where the distribution starts (O-
   expect_error(generate_ssd_weibull(2.5, 300, 25, theta_cm = -1), "`theta_cm` must be")
 })
 
+# Collects warning messages and returns the value with them (works under
+# testthat edition 2 and 3).
+with_warnings <- function(expr) {
+  msgs <- character(0)
+  value <- withCallingHandlers(expr, warning = function(w) {
+    msgs <<- c(msgs, conditionMessage(w))
+    invokeRestart("muffleWarning")
+  })
+  list(value = value, warnings = msgs)
+}
+
+test_that("generators return the realised shape, the realised BA and targets_met (R-2, C2)", {
+  rj28 <- with_warnings(generate_ssd_reverse_j(q = 1.3, N_target = 400, BA_target = 28))
+  rj20 <- with_warnings(generate_ssd_reverse_j(q = 1.3, N_target = 400, BA_target = 20))
+  wb   <- with_warnings(generate_ssd_weibull(c_shape = 2.5, N_target = 400, BA_target = 28))
+  bm   <- with_warnings(generate_ssd_bimodal(N_target = 800, BA_target = 35))
+  for (r in list(rj28, rj20, wb, bm)) {
+    x <- r$value
+    expect_length(r$warnings, 0)
+    expect_identical(attr(x, "targets_met"), TRUE)
+    expect_lt(abs(attr(x, "ba_realised") - stand_basal_area(as.numeric(x))), 1e-12)
+    # the attribute is the classification of the returned stem numbers
+    expect_identical(attr(x, "realised_shape"),
+                     classify_ssd(as.numeric(x), stem_number = sum(x))$category)
+  }
+  # q = 1.3 with 28 m2/ha: the solver raises the large classes (U-shape)
+  expect_identical(attr(rj28$value, "realised_shape"), "Bimodal")
+  expect_gt(rj28$value[10], rj28$value[7])
+  # q = 1.3 with 20 m2/ha stays a declining reverse-J
+  expect_identical(attr(rj20$value, "realised_shape"), "Reverse-J")
+  expect_true(all(diff(as.numeric(rj20$value)) <= 0))
+  expect_identical(attr(wb$value, "realised_shape"), "Unimodal")
+  expect_identical(attr(bm$value, "realised_shape"), "Bimodal")
+  expect_lt(abs(attr(rj28$value, "ba_realised") - 28), 1e-8)
+  # the stem numbers themselves are unchanged (v0.2.0 values)
+  expect_lt(max(abs(as.numeric(rj28$value) -
+                      c(84.4043, 62.6027, 46.8285, 36.1355, 29.3031,
+                        25.6077, 24.4923, 25.5288, 28.3878, 36.7093))), 1e-4)
+})
+
+test_that("generators warn and flag targets that cannot be met (R-2, C3)", {
+  # 600 stems/ha with 2 m2/ha: QMD 6.51 cm < 9.75 cm (smallest class diameter).
+  # v0.2.0 returned BA 4.48 without a warning.
+  ba_600_in_class1 <- 600 * pi / 4 * 0.0975^2      # 4.4797 m2/ha
+  for (gen in list(function() generate_ssd_weibull(2.5, 600, 2),
+                   function() generate_ssd_reverse_j(1.5, 600, 2),
+                   function() generate_ssd_bimodal(N_target = 600, BA_target = 2))) {
+    r <- with_warnings(gen())
+    expect_true(any(grepl("cannot both be met", r$warnings)))
+    expect_true(any(grepl("quadratic mean diameter (6.51 cm)", r$warnings, fixed = TRUE)))
+    expect_identical(attr(r$value, "targets_met"), FALSE)
+    expect_lt(abs(sum(r$value) - 600), 1e-8)                       # N kept
+    expect_lt(abs(attr(r$value, "ba_realised") - ba_600_in_class1), 1e-10)
+  }
+  # 100 stems/ha with 60 m2/ha: QMD 87.4 cm > 55 cm (open class diameter)
+  big <- with_warnings(generate_ssd_weibull(2.5, 100, 60))
+  expect_true(any(grepl("quadratic mean diameter (87.40 cm)", big$warnings, fixed = TRUE)))
+  expect_identical(attr(big$value, "targets_met"), FALSE)
+  expect_lt(abs(attr(big$value, "ba_realised") - 100 * pi / 4 * 0.55^2), 1e-10)
+})
+
+test_that("generators: targets just inside the class-diameter range are met without a warning", {
+  ba_for_qmd <- function(n, qmd) n * pi / 4 * (qmd / 100)^2
+  inside_hi <- with_warnings(generate_ssd_weibull(2.5, 100, ba_for_qmd(100, 54.9)))
+  inside_lo <- with_warnings(generate_ssd_reverse_j(1.5, 600, ba_for_qmd(600, 9.8)))
+  for (r in list(inside_hi, inside_lo)) {
+    expect_length(r$warnings, 0)
+    expect_identical(attr(r$value, "targets_met"), TRUE)
+  }
+  outside <- with_warnings(generate_ssd_weibull(2.5, 100, ba_for_qmd(100, 55.5)))
+  expect_identical(attr(outside$value, "targets_met"), FALSE)
+  expect_length(outside$warnings, 1)
+})
+
+test_that("generators stop on targets that are not one positive number", {
+  expect_error(generate_ssd_weibull(2.5, 0, 28), "must each be one positive, finite number")
+  expect_error(generate_ssd_reverse_j(1.3, 400, -1), "must each be one positive, finite number")
+  expect_error(generate_ssd_bimodal(N_target = NA, BA_target = 28),
+               "must each be one positive, finite number")
+  expect_error(generate_ssd_weibull(2.5, c(400, 500), 28), "must each be one positive")
+})
+
 test_that("generators return non-negative stem counts", {
   expect_true(all(generate_ssd_weibull(2.5, 400, 28) >= 0))
   expect_true(all(generate_ssd_reverse_j(1.3, 300, 20) >= 0))

@@ -2,7 +2,7 @@
 % Please edit documentation in R/sensitivity_functions.R
 \name{generate_ssd_weibull}
 \alias{generate_ssd_weibull}
-\title{Generate a Weibull (unimodal) synthetic SSD with exact N and BA constraints}
+\title{Generate a Weibull (unimodal) synthetic SSD for a target N and BA}
 \usage{
 generate_ssd_weibull(
   c_shape,
@@ -18,9 +18,11 @@ generate_ssd_weibull(
 1.5 = right-skewed (young/post-disturbance), 2.5 = symmetric bell
 (managed even-aged), 3.5 = narrow bell (uniform plantation).}
 
-\item{N_target}{Numeric. Target stem density (stems/ha).}
+\item{N_target}{Numeric. Target stem density (stems/ha), one positive
+number.}
 
-\item{BA_target}{Numeric. Target basal area (m\eqn{^2}/ha).}
+\item{BA_target}{Numeric. Target basal area (m\eqn{^2}/ha), one positive
+number.}
 
 \item{dbh_rep}{Numeric vector. Class representative diameters (cm).
 Default: [SG_DBH_MIDPOINTS].}
@@ -36,7 +38,23 @@ measured DBH (cm), where the distribution starts. Set it together with
 (8 cm), the same as in [generate_ssd_bimodal()].}
 }
 \value{
-Numeric vector (length = `length(dbh_rep)`) of stems/ha per class.
+Numeric vector (length = `length(dbh_rep)`) of stems/ha per class,
+  with three attributes:
+  \describe{
+    \item{realised_shape}{Character. Category of [classify_ssd()] for the
+      returned SSD (`stem_number = N_target`, default thresholds):
+      "Unimodal", "Reverse-J", "Bimodal" or "Irregular". It can differ
+      from the archetype in the generator's name.}
+    \item{ba_realised}{Numeric. Basal area of the returned SSD
+      (m\eqn{^2}/ha), computed with `dbh_rep`.}
+    \item{targets_met}{Logical. `TRUE` if N and BA equal their targets
+      (relative error at most `1e-6`); `FALSE`, with a warning, if the
+      targets cannot both be met.}
+  }
+  The attributes do not change the stem numbers: `sum()`, arithmetic,
+  plots and [classify_ssd()] work as before. They are printed with the
+  vector, kept by arithmetic (e.g. `ssd / sum(ssd)`) and dropped by `c()`
+  and `as.numeric()`.
 }
 \description{
 Forward generator for even-aged or unimodal stand structures.
@@ -44,12 +62,51 @@ Forward generator for even-aged or unimodal stand structures.
     \item [stand_qmd()] links N and BA to a characteristic diameter scale dG.
     \item Siipilehto seed: b = dG / (-ln(0.5))^(1/c) provides an initial
       Weibull scale approximating the basal-area median diameter.
-    \item Cao-Baldwin 2-constraint CLS enforces sum(n_i) = N and
-      sum(a_i * n_i) = BA exactly.
+    \item Cao-Baldwin 2-constraint CLS meets sum(n_i) = N and
+      sum(a_i * n_i) = BA exactly, whenever this is possible with the DBH
+      classes (see the section on the realised shape).
+    \item The realised shape of the result is classified and returned with
+      it, and targets that cannot be met are flagged.
   }
 }
+\section{Realised shape and impossible targets}{
+
+  To meet N and BA exactly, the solver changes the stem numbers of the
+  seed distribution, most of all in the large classes (their trees have
+  the largest basal area). The result can therefore have another shape
+  than the archetype the generator is named after: for example, a
+  reverse-J whose large classes rise again, or a Weibull with a second
+  bump in the open top class. The generators keep N and BA exact and
+  report the shape the stand really has, in the attribute
+  `realised_shape` ([classify_ssd()] of the result), so that a set of
+  reference stands can be described by its realised shape rather than by
+  the generator's name, as in Appendix S4 of Hiltner et al. (decision
+  R-2).
+
+  N and BA can both be met only if the quadratic mean diameter
+  `stand_qmd(N_target, BA_target)` lies between the smallest and the
+  largest class diameter (9.75 and 55 cm with the default classes): a
+  stand cannot have a smaller mean diameter than its smallest class, or a
+  larger one than its largest. Otherwise the generator warns and returns
+  an SSD with the right N but another BA, flagged by
+  `targets_met = FALSE`. Such a stand is not a valid reference for these
+  targets; leave it out of a reference set (Paper 1 excluded these
+  stands).
+}
+
 \examples{
-generate_ssd_weibull(c_shape = 2.5, N_target = 600, BA_target = 28)
+ssd <- generate_ssd_weibull(c_shape = 2.5, N_target = 600, BA_target = 28)
+ssd
+attr(ssd, "realised_shape")   # "Unimodal"
+
+# 600 stems/ha with only 2 m2/ha: quadratic mean diameter 6.5 cm, below
+# the smallest class diameter (9.75 cm). The generator warns, keeps N and
+# returns another BA, flagged by targets_met = FALSE.
+young <- suppressWarnings(
+  generate_ssd_weibull(c_shape = 2.5, N_target = 600, BA_target = 2)
+)
+attr(young, "targets_met")    # FALSE
+attr(young, "ba_realised")    # 4.48 m2/ha instead of 2
 }
 \seealso{
 [generate_ssd_reverse_j()], [generate_ssd_bimodal()],

@@ -2,7 +2,8 @@
 % Please edit documentation in R/sensitivity_functions.R
 \name{generate_ssd_bimodal}
 \alias{generate_ssd_bimodal}
-\title{Generate a bimodal (two-cohort Gaussian) synthetic SSD with exact N and BA}
+\title{Generate a bimodal (two-cohort Gaussian) synthetic SSD for a target N and
+BA}
 \usage{
 generate_ssd_bimodal(
   r1 = 0.5,
@@ -25,9 +26,11 @@ generate_ssd_bimodal(
 \item{sigma_frac}{Numeric. Gaussian standard deviation as fraction of dG.
 Default: 0.12.}
 
-\item{N_target}{Numeric. Target stem density (stems/ha).}
+\item{N_target}{Numeric. Target stem density (stems/ha), one positive
+number.}
 
-\item{BA_target}{Numeric. Target basal area (m\eqn{^2}/ha).}
+\item{BA_target}{Numeric. Target basal area (m\eqn{^2}/ha), one positive
+number.}
 
 \item{dbh_rep}{Numeric vector. Class representative diameters (cm).
 Default: [SG_DBH_MIDPOINTS].}
@@ -41,7 +44,23 @@ exceed `theta_cm + sigma` to avoid the Weibull fallback.
 Default: [SG_DBH_THETA].}
 }
 \value{
-Numeric vector (length = `length(dbh_rep)`) of stems/ha per class.
+Numeric vector (length = `length(dbh_rep)`) of stems/ha per class,
+  with three attributes:
+  \describe{
+    \item{realised_shape}{Character. Category of [classify_ssd()] for the
+      returned SSD (`stem_number = N_target`, default thresholds):
+      "Unimodal", "Reverse-J", "Bimodal" or "Irregular". It can differ
+      from the archetype in the generator's name.}
+    \item{ba_realised}{Numeric. Basal area of the returned SSD
+      (m\eqn{^2}/ha), computed with `dbh_rep`.}
+    \item{targets_met}{Logical. `TRUE` if N and BA equal their targets
+      (relative error at most `1e-6`); `FALSE`, with a warning, if the
+      targets cannot both be met.}
+  }
+  The attributes do not change the stem numbers: `sum()`, arithmetic,
+  plots and [classify_ssd()] work as before. They are printed with the
+  vector, kept by arithmetic (e.g. `ssd / sum(ssd)`) and dropped by `c()`
+  and `as.numeric()`.
 }
 \description{
 Forward generator for two-cohort stand structures with distinct
@@ -53,14 +72,44 @@ Forward generator for two-cohort stand structures with distinct
     \item [stand_qmd()] anchors both cohort modes relative to dG:
       mu1 = r1 * dG (understory), mu2 = r2 * dG (overstory), both with
       sigma = sigma_frac * dG.
-    \item N-split w_N is derived analytically from the BA-conservation
-      constraint E_mix[D^2] = dG^2 to ensure seed BA = BA_target exactly.
-    \item Cao-Baldwin 2-constraint CLS enforces exact N and BA.
+    \item N-split w_N is derived from the condition E_mix[D^2] = dG^2 of
+      the continuous, untruncated mixture, so that the seed's basal area
+      is close to BA_target (not exact: the classes and the 8 cm threshold
+      change it).
+    \item Cao-Baldwin 2-constraint CLS meets N and BA exactly, whenever
+      this is possible with the DBH classes.
+    \item The realised shape of the result is classified and returned with
+      it, and targets that cannot be met are flagged.
   }
   Falls back to a Weibull (c = 2.5) when the understory mode falls below
   `theta_cm + sigma` (below the measurement threshold) or when mode
   separation is < 2.5 * sigma (valley not statistically distinct).
 }
+\section{Realised shape and impossible targets}{
+
+  To meet N and BA exactly, the solver changes the stem numbers of the
+  seed distribution, most of all in the large classes (their trees have
+  the largest basal area). The result can therefore have another shape
+  than the archetype the generator is named after: for example, a
+  reverse-J whose large classes rise again, or a Weibull with a second
+  bump in the open top class. The generators keep N and BA exact and
+  report the shape the stand really has, in the attribute
+  `realised_shape` ([classify_ssd()] of the result), so that a set of
+  reference stands can be described by its realised shape rather than by
+  the generator's name, as in Appendix S4 of Hiltner et al. (decision
+  R-2).
+
+  N and BA can both be met only if the quadratic mean diameter
+  `stand_qmd(N_target, BA_target)` lies between the smallest and the
+  largest class diameter (9.75 and 55 cm with the default classes): a
+  stand cannot have a smaller mean diameter than its smallest class, or a
+  larger one than its largest. Otherwise the generator warns and returns
+  an SSD with the right N but another BA, flagged by
+  `targets_met = FALSE`. Such a stand is not a valid reference for these
+  targets; leave it out of a reference set (Paper 1 excluded these
+  stands).
+}
+
 \examples{
 generate_ssd_bimodal(r1 = 0.50, r2 = 1.50, N_target = 800, BA_target = 35)
 }

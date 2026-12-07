@@ -2605,21 +2605,116 @@ check_dbh_grid_ <- function(dbh_rep, breaks_cm = NULL, fun) {
 
 # 6e ---- SSD generators (exported) ------------------------------------------
 
-#' Generate a Weibull (unimodal) synthetic SSD with exact N and BA constraints
+#' Check the N and BA targets of an SSD generator (internal)
+#'
+#' @description Both targets must be one positive, finite number each.
+#' @param N_target Target stem density (stems/ha).
+#' @param BA_target Target basal area (m\eqn{^2}/ha).
+#' @param fun Character. Name of the calling generator, for the message.
+#' @return `invisible(TRUE)`; stops with an error otherwise.
+#' @keywords internal
+check_ssd_targets_ <- function(N_target, BA_target, fun) {
+  ok <- function(x) is.numeric(x) && length(x) == 1L && is.finite(x) && x > 0
+  if (!ok(N_target) || !ok(BA_target)) {
+    stop(sprintf(paste0(
+      "%s(): `N_target` and `BA_target` must each be one positive, finite ",
+      "number (stems/ha and m2/ha)."), fun), call. = FALSE)
+  }
+  invisible(TRUE)
+}
+
+
+#' Attach the realised shape and the target check to a generated SSD
+#' (internal)
+#'
+#' @description Last step of the three SSD generators (decision R-2 of
+#'   2026-11-30, as Paper 1 fixes C2 and C3). The stem numbers are not
+#'   changed. The function adds the attributes `realised_shape`
+#'   ([classify_ssd()] of the result with `stem_number = N_target` and the
+#'   default thresholds), `ba_realised` and `targets_met`, and warns when N or
+#'   BA differs from its target by more than `tol` (relative error).
+#' @param n Numeric vector. Stems/ha per class from the solver.
+#' @param N_target Target stem density (stems/ha).
+#' @param BA_target Target basal area (m\eqn{^2}/ha).
+#' @param dbh_rep Numeric vector. Class representative diameters (cm).
+#' @param fun Character. Name of the calling generator, for the message.
+#' @param tol Numeric. Relative tolerance for N and BA. Default `1e-6`
+#'   (targets that can be met are met to about `1e-13`).
+#' @return `n` with the attributes `realised_shape`, `ba_realised` and
+#'   `targets_met`.
+#' @keywords internal
+finish_generated_ssd_ <- function(n, N_target, BA_target, dbh_rep, fun,
+                                  tol = 1e-6) {
+  n_realised  <- sum(n)
+  ba_realised <- stand_basal_area(n, dbh_rep)
+  targets_met <- isTRUE(abs(n_realised - N_target) <= tol * N_target &&
+                          abs(ba_realised - BA_target) <= tol * BA_target)
+  if (!targets_met) {
+    qmd <- stand_qmd(N_target, BA_target)
+    reason <- if (qmd < min(dbh_rep) || qmd > max(dbh_rep)) {
+      sprintf(paste0(
+        "their quadratic mean diameter (%.2f cm) lies outside the range of ",
+        "the class diameters (%g to %g cm), so no SSD on these classes has ",
+        "both"), qmd, min(dbh_rep), max(dbh_rep))
+    } else {
+      "the solver did not find an SSD that has both"
+    }
+    warning(sprintf(paste0(
+      "%s(): the targets N = %g stems/ha and BA = %g m2/ha cannot both be ",
+      "met: %s. The returned SSD has N = %.4g stems/ha and BA = %.4g m2/ha ",
+      "(attribute targets_met = FALSE)."),
+      fun, N_target, BA_target, reason, n_realised, ba_realised),
+      call. = FALSE)
+  }
+  attr(n, "realised_shape") <- classify_ssd(n, stem_number = N_target)$category
+  attr(n, "ba_realised")    <- ba_realised
+  attr(n, "targets_met")    <- targets_met
+  n
+}
+
+
+#' Generate a Weibull (unimodal) synthetic SSD for a target N and BA
 #'
 #' @description Forward generator for even-aged or unimodal stand structures.
 #'   \enumerate{
 #'     \item [stand_qmd()] links N and BA to a characteristic diameter scale dG.
 #'     \item Siipilehto seed: b = dG / (-ln(0.5))^(1/c) provides an initial
 #'       Weibull scale approximating the basal-area median diameter.
-#'     \item Cao-Baldwin 2-constraint CLS enforces sum(n_i) = N and
-#'       sum(a_i * n_i) = BA exactly.
+#'     \item Cao-Baldwin 2-constraint CLS meets sum(n_i) = N and
+#'       sum(a_i * n_i) = BA exactly, whenever this is possible with the DBH
+#'       classes (see the section on the realised shape).
+#'     \item The realised shape of the result is classified and returned with
+#'       it, and targets that cannot be met are flagged.
 #'   }
+#' @section Realised shape and impossible targets:
+#'   To meet N and BA exactly, the solver changes the stem numbers of the
+#'   seed distribution, most of all in the large classes (their trees have
+#'   the largest basal area). The result can therefore have another shape
+#'   than the archetype the generator is named after: for example, a
+#'   reverse-J whose large classes rise again, or a Weibull with a second
+#'   bump in the open top class. The generators keep N and BA exact and
+#'   report the shape the stand really has, in the attribute
+#'   `realised_shape` ([classify_ssd()] of the result), so that a set of
+#'   reference stands can be described by its realised shape rather than by
+#'   the generator's name, as in Appendix S4 of Hiltner et al. (decision
+#'   R-2).
+#'
+#'   N and BA can both be met only if the quadratic mean diameter
+#'   `stand_qmd(N_target, BA_target)` lies between the smallest and the
+#'   largest class diameter (9.75 and 55 cm with the default classes): a
+#'   stand cannot have a smaller mean diameter than its smallest class, or a
+#'   larger one than its largest. Otherwise the generator warns and returns
+#'   an SSD with the right N but another BA, flagged by
+#'   `targets_met = FALSE`. Such a stand is not a valid reference for these
+#'   targets; leave it out of a reference set (Paper 1 excluded these
+#'   stands).
 #' @param c_shape Numeric. Weibull shape parameter (> 0). Typical values:
 #'   1.5 = right-skewed (young/post-disturbance), 2.5 = symmetric bell
 #'   (managed even-aged), 3.5 = narrow bell (uniform plantation).
-#' @param N_target Numeric. Target stem density (stems/ha).
-#' @param BA_target Numeric. Target basal area (m\eqn{^2}/ha).
+#' @param N_target Numeric. Target stem density (stems/ha), one positive
+#'   number.
+#' @param BA_target Numeric. Target basal area (m\eqn{^2}/ha), one positive
+#'   number.
 #' @param dbh_rep Numeric vector. Class representative diameters (cm).
 #'   Default: [SG_DBH_MIDPOINTS].
 #' @param breaks_cm Numeric vector. Class break points (cm), one more than
@@ -2630,17 +2725,45 @@ check_dbh_grid_ <- function(dbh_rep, breaks_cm = NULL, fun) {
 #'   `breaks_cm` when the inventory threshold is not 8 cm (for example
 #'   `theta_cm = 12` with breaks starting at 12 cm). Default: [SG_DBH_THETA]
 #'   (8 cm), the same as in [generate_ssd_bimodal()].
-#' @return Numeric vector (length = `length(dbh_rep)`) of stems/ha per class.
+#' @return Numeric vector (length = `length(dbh_rep)`) of stems/ha per class,
+#'   with three attributes:
+#'   \describe{
+#'     \item{realised_shape}{Character. Category of [classify_ssd()] for the
+#'       returned SSD (`stem_number = N_target`, default thresholds):
+#'       "Unimodal", "Reverse-J", "Bimodal" or "Irregular". It can differ
+#'       from the archetype in the generator's name.}
+#'     \item{ba_realised}{Numeric. Basal area of the returned SSD
+#'       (m\eqn{^2}/ha), computed with `dbh_rep`.}
+#'     \item{targets_met}{Logical. `TRUE` if N and BA equal their targets
+#'       (relative error at most `1e-6`); `FALSE`, with a warning, if the
+#'       targets cannot both be met.}
+#'   }
+#'   The attributes do not change the stem numbers: `sum()`, arithmetic,
+#'   plots and [classify_ssd()] work as before. They are printed with the
+#'   vector, kept by arithmetic (e.g. `ssd / sum(ssd)`) and dropped by `c()`
+#'   and `as.numeric()`.
 #' @seealso [generate_ssd_reverse_j()], [generate_ssd_bimodal()],
 #'   [classify_ssd()], [SG_DBH_MIDPOINTS], [SG_DBH_BREAKS].
 #' @examples
-#' generate_ssd_weibull(c_shape = 2.5, N_target = 600, BA_target = 28)
+#' ssd <- generate_ssd_weibull(c_shape = 2.5, N_target = 600, BA_target = 28)
+#' ssd
+#' attr(ssd, "realised_shape")   # "Unimodal"
+#'
+#' # 600 stems/ha with only 2 m2/ha: quadratic mean diameter 6.5 cm, below
+#' # the smallest class diameter (9.75 cm). The generator warns, keeps N and
+#' # returns another BA, flagged by targets_met = FALSE.
+#' young <- suppressWarnings(
+#'   generate_ssd_weibull(c_shape = 2.5, N_target = 600, BA_target = 2)
+#' )
+#' attr(young, "targets_met")    # FALSE
+#' attr(young, "ba_realised")    # 4.48 m2/ha instead of 2
 #' @export
 generate_ssd_weibull <- function(c_shape, N_target, BA_target,
                                   dbh_rep   = SG_DBH_MIDPOINTS,
                                   breaks_cm = SG_DBH_BREAKS,
                                   theta_cm  = SG_DBH_THETA) {
   check_dbh_grid_(dbh_rep, breaks_cm, "generate_ssd_weibull")
+  check_ssd_targets_(N_target, BA_target, "generate_ssd_weibull")
   if (!is.numeric(theta_cm) || length(theta_cm) != 1L ||
       !is.finite(theta_cm) || theta_cm < 0) {
     stop("generate_ssd_weibull(): `theta_cm` must be one finite number >= 0 (cm).",
@@ -2651,46 +2774,68 @@ generate_ssd_weibull <- function(c_shape, N_target, BA_target,
   p      <- weibull_class_probs_(b_scale = b, c_shape = c_shape,
                                   theta = theta_cm, breaks_cm = breaks_cm)
   n_seed <- p * N_target
-  cao_baldwin_solver_(n_seed, N_target, BA_target, midpoints_cm = dbh_rep)
+  n      <- cao_baldwin_solver_(n_seed, N_target, BA_target,
+                                midpoints_cm = dbh_rep)
+  finish_generated_ssd_(n, N_target, BA_target, dbh_rep, "generate_ssd_weibull")
 }
 
 
-#' Generate a Reverse-J (de Liocourt) synthetic SSD with exact N and BA
+#' Generate a Reverse-J (de Liocourt) synthetic SSD for a target N and BA
 #'
 #' @description Forward generator for uneven-aged or reverse-J stand structures
 #'   using the BDq (de Liocourt) geometric seed distribution.
 #'   \enumerate{
 #'     \item De Liocourt seed: N_i = N1 * q^(-(i-1)), with N1 chosen so the
 #'       total equals N_target exactly.
-#'     \item Cao-Baldwin 2-constraint CLS enforces exact N and BA.
+#'     \item Cao-Baldwin 2-constraint CLS meets N and BA exactly, whenever
+#'       this is possible with the DBH classes.
+#'     \item The realised shape of the result is classified and returned with
+#'       it, and targets that cannot be met are flagged.
 #'   }
 #'   Note: q is an independent structural design parameter controlling the
 #'   steepness of the reverse-J curve. The same (N, BA) pair is consistent with
 #'   different q values (Murphy & Farrar 1982), so q must be supplied as a
-#'   separate structural axis.
+#'   separate structural axis. A geometric series with a given q holds a
+#'   given basal area; if `BA_target` is much larger, the solver raises the
+#'   large classes and the result is no longer a reverse-J (for example
+#'   q = 1.3, 400 stems/ha: 20 m\eqn{^2}/ha stays "Reverse-J",
+#'   28 m\eqn{^2}/ha becomes "Bimodal"). Check `attr(x, "realised_shape")`.
+#' @inheritSection generate_ssd_weibull Realised shape and impossible targets
 #' @param q Numeric. De Liocourt q-ratio (> 1). Typical values:
 #'   1.2 = gentle decline (old selection forest), 1.5 = typical managed
 #'   uneven-aged, 2.0 = steep reverse-J (dense regeneration).
-#' @param N_target Numeric. Target stem density (stems/ha).
-#' @param BA_target Numeric. Target basal area (m\eqn{^2}/ha).
+#' @param N_target Numeric. Target stem density (stems/ha), one positive
+#'   number.
+#' @param BA_target Numeric. Target basal area (m\eqn{^2}/ha), one positive
+#'   number.
 #' @param dbh_rep Numeric vector. Class representative diameters (cm),
 #'   increasing. Default: [SG_DBH_MIDPOINTS].
-#' @return Numeric vector (length = `length(dbh_rep)`) of stems/ha per class.
+#' @inherit generate_ssd_weibull return
 #' @references Murphy & Farrar (1982) Forest Science.
 #' @seealso [generate_ssd_weibull()], [generate_ssd_bimodal()],
 #'   [classify_ssd()], [SG_DBH_MIDPOINTS].
 #' @examples
 #' generate_ssd_reverse_j(q = 1.5, N_target = 800, BA_target = 32)
+#'
+#' # The same q with more basal area than the series can hold bends the shape
+#' attr(generate_ssd_reverse_j(q = 1.3, N_target = 400, BA_target = 20),
+#'      "realised_shape")        # "Reverse-J"
+#' attr(generate_ssd_reverse_j(q = 1.3, N_target = 400, BA_target = 28),
+#'      "realised_shape")        # "Bimodal": the large classes rise again
 #' @export
 generate_ssd_reverse_j <- function(q, N_target, BA_target,
                                     dbh_rep = SG_DBH_MIDPOINTS) {
   check_dbh_grid_(dbh_rep, NULL, "generate_ssd_reverse_j")
+  check_ssd_targets_(N_target, BA_target, "generate_ssd_reverse_j")
   n_seed <- deliocourt_seeds_(N_target, q, n_classes = length(dbh_rep))
-  cao_baldwin_solver_(n_seed, N_target, BA_target, midpoints_cm = dbh_rep)
+  n      <- cao_baldwin_solver_(n_seed, N_target, BA_target,
+                                midpoints_cm = dbh_rep)
+  finish_generated_ssd_(n, N_target, BA_target, dbh_rep, "generate_ssd_reverse_j")
 }
 
 
-#' Generate a bimodal (two-cohort Gaussian) synthetic SSD with exact N and BA
+#' Generate a bimodal (two-cohort Gaussian) synthetic SSD for a target N and
+#' BA
 #'
 #' @description Forward generator for two-cohort stand structures with distinct
 #'   bimodal diameter distributions. Two Gaussian components replace Weibull
@@ -2701,21 +2846,29 @@ generate_ssd_reverse_j <- function(q, N_target, BA_target,
 #'     \item [stand_qmd()] anchors both cohort modes relative to dG:
 #'       mu1 = r1 * dG (understory), mu2 = r2 * dG (overstory), both with
 #'       sigma = sigma_frac * dG.
-#'     \item N-split w_N is derived analytically from the BA-conservation
-#'       constraint E_mix[D^2] = dG^2 to ensure seed BA = BA_target exactly.
-#'     \item Cao-Baldwin 2-constraint CLS enforces exact N and BA.
+#'     \item N-split w_N is derived from the condition E_mix[D^2] = dG^2 of
+#'       the continuous, untruncated mixture, so that the seed's basal area
+#'       is close to BA_target (not exact: the classes and the 8 cm threshold
+#'       change it).
+#'     \item Cao-Baldwin 2-constraint CLS meets N and BA exactly, whenever
+#'       this is possible with the DBH classes.
+#'     \item The realised shape of the result is classified and returned with
+#'       it, and targets that cannot be met are flagged.
 #'   }
 #'   Falls back to a Weibull (c = 2.5) when the understory mode falls below
 #'   `theta_cm + sigma` (below the measurement threshold) or when mode
 #'   separation is < 2.5 * sigma (valley not statistically distinct).
+#' @inheritSection generate_ssd_weibull Realised shape and impossible targets
 #' @param r1 Numeric. Mode ratio for understory cohort relative to dG
 #'   (r1 < 1). Default: 0.50.
 #' @param r2 Numeric. Mode ratio for overstory cohort relative to dG
 #'   (r2 > 1). Default: 1.50.
 #' @param sigma_frac Numeric. Gaussian standard deviation as fraction of dG.
 #'   Default: 0.12.
-#' @param N_target Numeric. Target stem density (stems/ha).
-#' @param BA_target Numeric. Target basal area (m\eqn{^2}/ha).
+#' @param N_target Numeric. Target stem density (stems/ha), one positive
+#'   number.
+#' @param BA_target Numeric. Target basal area (m\eqn{^2}/ha), one positive
+#'   number.
 #' @param dbh_rep Numeric vector. Class representative diameters (cm).
 #'   Default: [SG_DBH_MIDPOINTS].
 #' @param breaks_cm Numeric vector. Class break points including final `Inf`
@@ -2724,7 +2877,7 @@ generate_ssd_reverse_j <- function(q, N_target, BA_target,
 #' @param theta_cm Numeric. Minimum measured DBH (cm); understory mode must
 #'   exceed `theta_cm + sigma` to avoid the Weibull fallback.
 #'   Default: [SG_DBH_THETA].
-#' @return Numeric vector (length = `length(dbh_rep)`) of stems/ha per class.
+#' @inherit generate_ssd_weibull return
 #' @importFrom stats pnorm
 #' @seealso [generate_ssd_weibull()], [generate_ssd_reverse_j()],
 #'   [classify_ssd()], [SG_DBH_MIDPOINTS], [SG_DBH_BREAKS], [SG_DBH_THETA].
@@ -2738,6 +2891,7 @@ generate_ssd_bimodal <- function(r1 = 0.50, r2 = 1.50,
                                   breaks_cm = SG_DBH_BREAKS,
                                   theta_cm  = SG_DBH_THETA) {
   check_dbh_grid_(dbh_rep, breaks_cm, "generate_ssd_bimodal")
+  check_ssd_targets_(N_target, BA_target, "generate_ssd_bimodal")
   dG    <- stand_qmd(N_target, BA_target)
   mu1   <- r1 * dG
   mu2   <- r2 * dG
@@ -2748,8 +2902,10 @@ generate_ssd_bimodal <- function(r1 = 0.50, r2 = 1.50,
     b_fb <- siipilehto_scale_(d_gM = dG, c_shape = 2.5)
     p_fb <- weibull_class_probs_(b_fb, 2.5, theta = theta_cm,
                                   breaks_cm = breaks_cm)
-    return(cao_baldwin_solver_(p_fb * N_target, N_target, BA_target,
-                                midpoints_cm = dbh_rep))
+    n <- cao_baldwin_solver_(p_fb * N_target, N_target, BA_target,
+                             midpoints_cm = dbh_rep)
+    return(finish_generated_ssd_(n, N_target, BA_target, dbh_rep,
+                                 "generate_ssd_bimodal"))
   }
 
   gauss_class_probs <- function(mu, sigma, breaks) {
@@ -2765,8 +2921,9 @@ generate_ssd_bimodal <- function(r1 = 0.50, r2 = 1.50,
   p_mix <- w_N * p1 + (1 - w_N) * p2
   p_mix <- p_mix / sum(p_mix)
 
-  cao_baldwin_solver_(p_mix * N_target, N_target, BA_target,
-                       midpoints_cm = dbh_rep)
+  n <- cao_baldwin_solver_(p_mix * N_target, N_target, BA_target,
+                           midpoints_cm = dbh_rep)
+  finish_generated_ssd_(n, N_target, BA_target, dbh_rep, "generate_ssd_bimodal")
 }
 
 
