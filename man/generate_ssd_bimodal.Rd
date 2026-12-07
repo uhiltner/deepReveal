@@ -53,7 +53,8 @@ Numeric vector (length = `length(dbh_rep)`) of stems/ha per class,
       warning); `FALSE` otherwise.}
   }
   The attributes do not change the stem numbers; they are dropped by
-  `c()` and `as.numeric()`.
+  `c()` and `as.numeric()` and are not updated by arithmetic (see
+  [generate_ssd_weibull()]).
 }
 \description{
 Forward generator for two-cohort stand structures with distinct

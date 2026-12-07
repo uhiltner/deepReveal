@@ -37,8 +37,13 @@ Numeric vector (length = `length(dbh_rep)`) of stems/ha per class,
   }
   The attributes do not change the stem numbers: `sum()`, arithmetic,
   plots and [classify_ssd()] work as before. They are printed with the
-  vector, kept by arithmetic (e.g. `ssd / sum(ssd)`) and dropped by `c()`
-  and `as.numeric()`.
+  vector and dropped by `c()` and `as.numeric()`. They describe the SSD
+  as generated and are not updated by arithmetic: R copies them to the
+  result, so `ssd / sum(ssd)` (class shares) or `ssd * 2` still carry
+  the `ba_realised` of the generated stem numbers. Use
+  `as.numeric(ssd)` before further calculations or before comparing the
+  result with stored plain numbers (`identical()`, `all.equal()`,
+  `testthat::expect_equal()`).
 }
 \description{
 Forward generator for uneven-aged or reverse-J stand structures
