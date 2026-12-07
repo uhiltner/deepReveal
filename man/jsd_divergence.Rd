@@ -10,7 +10,8 @@ jsd_divergence(true_dist, pred_dist, eps = 1e-09)
 \item{true_dist}{Numeric vector. Reference stem size distribution.}
 
 \item{pred_dist}{Numeric vector. Predicted stem size distribution, same
-length and DBH-class order as `true_dist`.}
+length and DBH-class order as `true_dist`. Vectors of different length
+give an error.}
 
 \item{eps}{Numeric. Additive smoothing constant applied before
 renormalising. Default `1e-9`.}

@@ -17,7 +17,8 @@ KL and JSD renormalise internally.}
 
 \item{N_total}{Numeric scalar. Total stand stem density used to convert
 `pred_rel` to absolute counts for RMSE and R-squared. Defaults to
-`sum(true_abs)` (about 1 when `true_abs` holds shares). Must be positive.}
+`sum(true_abs)` (about 1 when `true_abs` holds shares). Must be positive
+and finite.}
 }
 \value{
 A one-row [tibble::tibble()] with columns:
@@ -49,6 +50,10 @@ Evaluates KL divergence, Jensen-Shannon divergence, RMSE, and
   must be on the scale of `N_total`: stem counts together with the stand's
   stem density, or shares together with the default. KL and JSD do not
   depend on the scale.
+
+  \strong{Inputs that stop with an error:} `true_abs` and `pred_rel` of
+  different length, negative or infinite values in either of them, and an
+  infinite `N_total`.
 }
 \examples{
 obs  <- c(400, 200, 100, 50, 20, 10, 5, 2, 1, 0)

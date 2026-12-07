@@ -302,3 +302,59 @@ test_that("compute_prediction_metrics: KL >= 0, JSD in [0, log(2)], RMSE >= 0, R
   expect_gte(m$rmse, 0)
   expect_lte(m$r2,   1 + 1e-9)
 })
+
+# ==============================================================================
+# Wrong inputs stop with an error (Package C: J-37 (2), J-38 (C), O-4)
+# Before Package C each of these returned a category or a number.
+# ==============================================================================
+
+obs_ssd  <- c(400, 200, 100, 50, 20, 10, 5, 2, 1, 0)
+pred_ssd <- c(0.52, 0.25, 0.11, 0.05, 0.025, 0.015, 0.01, 0.005, 0.003, 0.002)
+
+test_that("classify_ssd stops on negative or infinite stem counts", {
+  # v0.2.0 returned "Unimodal" for the negative value and "Irregular" for Inf
+  expect_error(classify_ssd(replace(obs_ssd, 3, -100), stem_number = 588),
+               "negative values \\(class 3\\)")
+  expect_error(classify_ssd(replace(obs_ssd, 3, Inf), stem_number = 588),
+               "infinite values \\(class 3\\)")
+  expect_error(classify_ssd(c(10, 5), stem_number = 100), "at least 3")
+  # NA is still treated as 0 (documented), not an error
+  expect_identical(classify_ssd(replace(obs_ssd, 10, NA), stem_number = 788)$category,
+                   "Reverse-J")
+})
+
+test_that("compute_prediction_metrics stops on vectors of different length", {
+  # v0.2.0: R recycled the shorter vector and returned four numbers
+  expect_error(compute_prediction_metrics(obs_ssd, pred_ssd[1:5]),
+               "`true_abs` has 10 values but `pred_rel` has 5")
+  expect_error(compute_prediction_metrics(obs_ssd, pred_ssd[1:4]),
+               "`true_abs` has 10 values but `pred_rel` has 4")
+})
+
+test_that("compute_prediction_metrics stops on negative or infinite values and N_total = Inf", {
+  # v0.2.0: N_total = Inf gave kl 1.39, rmse Inf, r2 -Inf without an error
+  expect_error(compute_prediction_metrics(obs_ssd, pred_ssd, N_total = Inf),
+               "`N_total` must be one finite number")
+  expect_error(compute_prediction_metrics(replace(obs_ssd, 3, -100), pred_ssd),
+               "`true_abs` contains negative values")
+  expect_error(compute_prediction_metrics(obs_ssd, replace(pred_ssd, 3, -0.1)),
+               "`pred_rel` contains negative values")
+  expect_error(compute_prediction_metrics(replace(obs_ssd, 3, Inf), pred_ssd),
+               "`true_abs` contains infinite values")
+  # unchanged: NA or non-positive N_total still gives a row of NA
+  expect_true(all(is.na(unlist(compute_prediction_metrics(obs_ssd, pred_ssd, N_total = NA)))))
+  expect_true(all(is.na(unlist(compute_prediction_metrics(obs_ssd, pred_ssd, N_total = 0)))))
+})
+
+test_that("stand_basal_area and jsd_divergence stop on vectors of different length", {
+  # v0.2.0: 5 counts with the 10 default midpoints gave 85.5 m2/ha silently
+  expect_error(stand_basal_area(c(200, 150, 100, 80, 50)),
+               "`counts` has 5 values but `midpoints_cm` has 10")
+  expect_error(stand_basal_area(c(200, 150, 100, 80)),
+               "`counts` has 4 values but `midpoints_cm` has 10")
+  expect_error(jsd_divergence(c(1, 2, 3, 4), c(1, 2)),
+               "`true_dist` has 4 values but `pred_dist` has 2")
+  # equal lengths are unchanged
+  expect_lt(abs(stand_basal_area(c(1, 1), midpoints_cm = c(10, 20)) -
+                  pi / 4 * (0.1^2 + 0.2^2)), 1e-12)
+})

@@ -16,7 +16,8 @@ classify_ssd(
 \item{ssd_abs}{Numeric vector. Stem counts per DBH class (stems/ha or any
 positive scale) or class shares (proportions; rounding allowed). Only the
 shape is used. `NA` values are treated as 0. A vector that sums to 0 is an
-empty SSD and is classified Irregular.}
+empty SSD and is classified Irregular. Negative or infinite values give
+an error.}
 
 \item{stem_number}{Numeric scalar. Total stand stem density (stems/ha),
 supplied by the user. It is the only input of the sparse-stand check
@@ -75,6 +76,9 @@ Classifies a stem size distribution into one of four
   such as `1 - 1e-7`) gives the same category as the exact shares. Whether
   a stand is too sparse to classify is decided only from `stem_number`,
   never from the sum of `ssd_abs`.
+
+  \strong{Inputs that stop with an error:} negative or infinite values in
+  `ssd_abs`, and fewer than 3 classes.
 }
 \examples{
 # Reverse-J stand: most stems in the smallest class, declining monotonically

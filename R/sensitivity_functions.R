@@ -2023,6 +2023,58 @@ mae_ <- function(actual, predicted) mean(abs(actual - predicted))
 
 # 6a ---- Divergence helpers --------------------------------------------------
 
+#' Stop when two vectors that must match class by class differ in length
+#' (internal)
+#'
+#' @description Without this check, R reuses the shorter vector ("recycling")
+#'   and returns a number without an error (review findings m3, m4; plan item
+#'   O-4). Used by [stand_basal_area()], [jsd_divergence()] and
+#'   [compute_prediction_metrics()].
+#' @param x,y Vectors that must have the same length.
+#' @param x_name,y_name Character. Argument names used in the error message.
+#' @param fun Character. Name of the calling function, for the message.
+#' @return `invisible(TRUE)`; stops with an error if the lengths differ.
+#' @keywords internal
+check_same_length_ <- function(x, y, x_name, y_name, fun) {
+  if (length(x) != length(y)) {
+    stop(sprintf(paste0(
+      "%s(): `%s` has %d values but `%s` has %d. Both must have one value ",
+      "per DBH class, in the same class order."),
+      fun, x_name, length(x), y_name, length(y)), call. = FALSE)
+  }
+  invisible(TRUE)
+}
+
+#' Stop when an SSD contains negative or infinite values (internal)
+#'
+#' @description Stem counts and class shares cannot be negative or infinite.
+#'   Such values gave a category or a number without an error before
+#'   (review finding N-9, plan item J-37 (2)). `NA` is not checked here; each
+#'   caller documents how it treats `NA`.
+#' @param x Numeric vector.
+#' @param x_name Character. Argument name used in the error message.
+#' @param fun Character. Name of the calling function, for the message.
+#' @return `invisible(TRUE)`; stops with an error otherwise.
+#' @keywords internal
+check_ssd_values_ <- function(x, x_name, fun) {
+  if (!is.numeric(x)) {
+    stop(sprintf("%s(): `%s` must be numeric.", fun, x_name), call. = FALSE)
+  }
+  bad_inf <- which(is.infinite(x))
+  if (length(bad_inf)) {
+    stop(sprintf("%s(): `%s` contains infinite values (class %s).",
+                 fun, x_name, paste(bad_inf, collapse = ", ")), call. = FALSE)
+  }
+  bad_neg <- which(!is.na(x) & x < 0)
+  if (length(bad_neg)) {
+    stop(sprintf(paste0(
+      "%s(): `%s` contains negative values (class %s). Stem counts and ",
+      "class shares cannot be negative."),
+      fun, x_name, paste(bad_neg, collapse = ", ")), call. = FALSE)
+  }
+  invisible(TRUE)
+}
+
 #' KL divergence between two distributions in nats (internal)
 #'
 #' @description Computes KL(true || pred) in nats. Both inputs are
@@ -2053,7 +2105,8 @@ kl_divergence_nats_ <- function(true_dist, pred_dist, eps = 1e-9) {
 #'   relative proportions are both accepted.
 #' @param true_dist Numeric vector. Reference stem size distribution.
 #' @param pred_dist Numeric vector. Predicted stem size distribution, same
-#'   length and DBH-class order as `true_dist`.
+#'   length and DBH-class order as `true_dist`. Vectors of different length
+#'   give an error.
 #' @param eps Numeric. Additive smoothing constant applied before
 #'   renormalising. Default `1e-9`.
 #' @return Numeric scalar: Jensen-Shannon divergence in nats,
@@ -2066,6 +2119,8 @@ kl_divergence_nats_ <- function(true_dist, pred_dist, eps = 1e-9) {
 #'                c(380, 210, 110, 45, 22, 12,  4, 3, 1, 0))
 #' @export
 jsd_divergence <- function(true_dist, pred_dist, eps = 1e-9) {
+  check_same_length_(true_dist, pred_dist, "true_dist", "pred_dist",
+                     "jsd_divergence")
   p <- true_dist + eps
   p <- p / sum(p)
   q <- pred_dist + eps
@@ -2143,10 +2198,14 @@ find_ssd_peaks_ <- function(s) {
 #'   such as `1 - 1e-7`) gives the same category as the exact shares. Whether
 #'   a stand is too sparse to classify is decided only from `stem_number`,
 #'   never from the sum of `ssd_abs`.
+#'
+#'   \strong{Inputs that stop with an error:} negative or infinite values in
+#'   `ssd_abs`, and fewer than 3 classes.
 #' @param ssd_abs Numeric vector. Stem counts per DBH class (stems/ha or any
 #'   positive scale) or class shares (proportions; rounding allowed). Only the
 #'   shape is used. `NA` values are treated as 0. A vector that sums to 0 is an
-#'   empty SSD and is classified Irregular.
+#'   empty SSD and is classified Irregular. Negative or infinite values give
+#'   an error.
 #' @param stem_number Numeric scalar. Total stand stem density (stems/ha),
 #'   supplied by the user. It is the only input of the sparse-stand check
 #'   (`stem_number < sparse_limit`); `NA` gives Irregular.
@@ -2188,6 +2247,17 @@ classify_ssd <- function(ssd_abs,
                           threshold_secondary = 0.15,
                           sparse_limit        = 50,
                           class1_dom_limit    = 0.90) {
+  # Negative or infinite entries gave a category without an error before
+  # (plan items J-37 (2), J-38 (C)); NA stays "treated as 0".
+  check_ssd_values_(ssd_abs, "ssd_abs", "classify_ssd")
+  n_min <- 3L
+  if (length(ssd_abs) < n_min) {
+    stop(sprintf(paste0(
+      "classify_ssd(): `ssd_abs` has %d classes; peak detection needs at ",
+      "least %d."), length(ssd_abs), n_min),
+      call. = FALSE)
+  }
+
   empty <- list(category = "Irregular", n_peaks = NA_integer_,
                 spearman_rho = NA_real_, class1_prop = NA_real_,
                 secondary_peak_ratio = NA_real_)
@@ -2271,13 +2341,16 @@ stand_qmd <- function(N_target, BA_target) {
 #'   formula \eqn{a_i = (\pi/4)(d_i/100)^2} to each class and sums.
 #' @param counts Numeric vector. Stems/ha per DBH class.
 #' @param midpoints_cm Numeric vector. Class representative diameters (cm),
-#'   same length as `counts`. Default: [SG_DBH_MIDPOINTS].
+#'   same length as `counts` (a different length gives an error). Default:
+#'   [SG_DBH_MIDPOINTS].
 #' @return Numeric scalar. Total basal area (m\eqn{^2}/ha).
 #' @seealso [stand_qmd()] for deriving dG from N and BA.
 #' @examples
 #' stand_basal_area(c(200, 150, 100, 80, 50, 20, 10, 5, 2, 1))
 #' @export
 stand_basal_area <- function(counts, midpoints_cm = SG_DBH_MIDPOINTS) {
+  check_same_length_(counts, midpoints_cm, "counts", "midpoints_cm",
+                     "stand_basal_area")
   sum((pi / 4) * (midpoints_cm / 100)^2 * counts)
 }
 
@@ -2610,6 +2683,10 @@ generate_ssd_bimodal <- function(r1 = 0.50, r2 = 1.50,
 #'   stem density, or shares together with the default. KL and JSD do not
 #'   depend on the scale.
 #'
+#'   \strong{Inputs that stop with an error:} `true_abs` and `pred_rel` of
+#'   different length, negative or infinite values in either of them, and an
+#'   infinite `N_total`.
+#'
 #' @param true_abs Numeric vector. Observed stem counts per DBH class
 #'   (stems/ha or any consistent scale) or observed class shares (see
 #'   Details); renormalised internally for KL and JSD.
@@ -2618,7 +2695,8 @@ generate_ssd_bimodal <- function(r1 = 0.50, r2 = 1.50,
 #'   KL and JSD renormalise internally.
 #' @param N_total Numeric scalar. Total stand stem density used to convert
 #'   `pred_rel` to absolute counts for RMSE and R-squared. Defaults to
-#'   `sum(true_abs)` (about 1 when `true_abs` holds shares). Must be positive.
+#'   `sum(true_abs)` (about 1 when `true_abs` holds shares). Must be positive
+#'   and finite.
 #' @return A one-row [tibble::tibble()] with columns:
 #'   \describe{
 #'     \item{kl}{KL divergence KL(true || pred) in nats.}
@@ -2644,6 +2722,17 @@ generate_ssd_bimodal <- function(r1 = 0.50, r2 = 1.50,
 #' @export
 compute_prediction_metrics <- function(true_abs, pred_rel,
                                         N_total = sum(true_abs)) {
+  # Wrong inputs stop with an error instead of giving a number (plan items
+  # J-37 (2), O-4; review finding m4). NA keeps its current handling
+  # (plan item J-37 (4), Package E).
+  check_same_length_(true_abs, pred_rel, "true_abs", "pred_rel",
+                     "compute_prediction_metrics")
+  check_ssd_values_(true_abs, "true_abs", "compute_prediction_metrics")
+  check_ssd_values_(pred_rel, "pred_rel", "compute_prediction_metrics")
+  if (length(N_total) != 1L || isTRUE(is.infinite(N_total))) {
+    stop("compute_prediction_metrics(): `N_total` must be one finite number.",
+         call. = FALSE)
+  }
   na_row <- tibble::tibble(kl = NA_real_, jsd = NA_real_,
                             rmse = NA_real_, r2 = NA_real_)
   # Only an empty stand (N_total <= 0) gives NA; observed class shares whose

@@ -10,7 +10,8 @@ stand_basal_area(counts, midpoints_cm = SG_DBH_MIDPOINTS)
 \item{counts}{Numeric vector. Stems/ha per DBH class.}
 
 \item{midpoints_cm}{Numeric vector. Class representative diameters (cm),
-same length as `counts`. Default: [SG_DBH_MIDPOINTS].}
+same length as `counts` (a different length gives an error). Default:
+[SG_DBH_MIDPOINTS].}
 }
 \value{
 Numeric scalar. Total basal area (m\eqn{^2}/ha).
