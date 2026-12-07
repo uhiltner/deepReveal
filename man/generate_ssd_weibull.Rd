@@ -9,7 +9,8 @@ generate_ssd_weibull(
   N_target,
   BA_target,
   dbh_rep = SG_DBH_MIDPOINTS,
-  breaks_cm = SG_DBH_BREAKS
+  breaks_cm = SG_DBH_BREAKS,
+  theta_cm = SG_DBH_THETA
 )
 }
 \arguments{
@@ -27,6 +28,12 @@ Default: [SG_DBH_MIDPOINTS].}
 \item{breaks_cm}{Numeric vector. Class break points (cm), one more than
 `dbh_rep`; each value of `dbh_rep` must lie inside its class (otherwise
 an error). Default: [SG_DBH_BREAKS].}
+
+\item{theta_cm}{Numeric. Location of the Weibull distribution = minimum
+measured DBH (cm), where the distribution starts. Set it together with
+`breaks_cm` when the inventory threshold is not 8 cm (for example
+`theta_cm = 12` with breaks starting at 12 cm). Default: [SG_DBH_THETA]
+(8 cm), the same as in [generate_ssd_bimodal()].}
 }
 \value{
 Numeric vector (length = `length(dbh_rep)`) of stems/ha per class.

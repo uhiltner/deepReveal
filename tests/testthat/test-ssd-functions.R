@@ -122,6 +122,27 @@ test_that("generators stop when dbh_rep and breaks_cm describe different classes
   expect_lt(abs(sum(ssd) - 300), 1e-8)
 })
 
+test_that("generate_ssd_weibull: theta_cm sets where the distribution starts (O-3)", {
+  # default theta_cm = SG_DBH_THETA = 8 cm gives the same SSD as before
+  expect_identical(generate_ssd_weibull(2.5, 400, 28),
+                   generate_ssd_weibull(2.5, 400, 28, theta_cm = 8))
+  # a 12 cm inventory threshold: the Weibull seed starts at 12 cm, so the
+  # 12-17 cm class holds less of the seed than with theta 8 cm
+  grid <- list(dbh_rep = c(14.5, 22.25, 32.5, 45), breaks_cm = c(12, 17, 27.5, 37.5, Inf))
+  p8  <- deepReveal:::weibull_class_probs_(deepReveal:::siipilehto_scale_(stand_qmd(300, 25), 2.5),
+                                           2.5, theta = 8,  breaks_cm = grid$breaks_cm)
+  p12 <- deepReveal:::weibull_class_probs_(deepReveal:::siipilehto_scale_(stand_qmd(300, 25), 2.5),
+                                           2.5, theta = 12, breaks_cm = grid$breaks_cm)
+  expect_lt(p12[1], p8[1])
+  ssd12 <- generate_ssd_weibull(2.5, 300, 25, dbh_rep = grid$dbh_rep,
+                                breaks_cm = grid$breaks_cm, theta_cm = 12)
+  ssd8  <- generate_ssd_weibull(2.5, 300, 25, dbh_rep = grid$dbh_rep,
+                                breaks_cm = grid$breaks_cm)
+  expect_false(isTRUE(all.equal(as.numeric(ssd12), as.numeric(ssd8))))
+  expect_lt(abs(sum(ssd12) - 300), 1e-8)
+  expect_error(generate_ssd_weibull(2.5, 300, 25, theta_cm = -1), "`theta_cm` must be")
+})
+
 test_that("generators return non-negative stem counts", {
   expect_true(all(generate_ssd_weibull(2.5, 400, 28) >= 0))
   expect_true(all(generate_ssd_reverse_j(1.3, 300, 20) >= 0))

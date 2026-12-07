@@ -2625,6 +2625,11 @@ check_dbh_grid_ <- function(dbh_rep, breaks_cm = NULL, fun) {
 #' @param breaks_cm Numeric vector. Class break points (cm), one more than
 #'   `dbh_rep`; each value of `dbh_rep` must lie inside its class (otherwise
 #'   an error). Default: [SG_DBH_BREAKS].
+#' @param theta_cm Numeric. Location of the Weibull distribution = minimum
+#'   measured DBH (cm), where the distribution starts. Set it together with
+#'   `breaks_cm` when the inventory threshold is not 8 cm (for example
+#'   `theta_cm = 12` with breaks starting at 12 cm). Default: [SG_DBH_THETA]
+#'   (8 cm), the same as in [generate_ssd_bimodal()].
 #' @return Numeric vector (length = `length(dbh_rep)`) of stems/ha per class.
 #' @seealso [generate_ssd_reverse_j()], [generate_ssd_bimodal()],
 #'   [classify_ssd()], [SG_DBH_MIDPOINTS], [SG_DBH_BREAKS].
@@ -2633,12 +2638,18 @@ check_dbh_grid_ <- function(dbh_rep, breaks_cm = NULL, fun) {
 #' @export
 generate_ssd_weibull <- function(c_shape, N_target, BA_target,
                                   dbh_rep   = SG_DBH_MIDPOINTS,
-                                  breaks_cm = SG_DBH_BREAKS) {
+                                  breaks_cm = SG_DBH_BREAKS,
+                                  theta_cm  = SG_DBH_THETA) {
   check_dbh_grid_(dbh_rep, breaks_cm, "generate_ssd_weibull")
+  if (!is.numeric(theta_cm) || length(theta_cm) != 1L ||
+      !is.finite(theta_cm) || theta_cm < 0) {
+    stop("generate_ssd_weibull(): `theta_cm` must be one finite number >= 0 (cm).",
+         call. = FALSE)
+  }
   dG     <- stand_qmd(N_target, BA_target)
   b      <- siipilehto_scale_(d_gM = dG, c_shape = c_shape)
   p      <- weibull_class_probs_(b_scale = b, c_shape = c_shape,
-                                  breaks_cm = breaks_cm)
+                                  theta = theta_cm, breaks_cm = breaks_cm)
   n_seed <- p * N_target
   cao_baldwin_solver_(n_seed, N_target, BA_target, midpoints_cm = dbh_rep)
 }
