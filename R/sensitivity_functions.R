@@ -2554,6 +2554,55 @@ cao_baldwin_solver_ <- function(n_seed, N_target, BA_target,
 }
 
 
+#' Check that class diameters and class breaks describe the same classes
+#' (internal)
+#'
+#' @description Used by the SSD generators (plan item O-3). Without this
+#'   check, a `dbh_rep` of another length than the classes of `breaks_cm`
+#'   gave an SSD of the wrong length or a wrong basal area without an error.
+#'   Requires increasing, positive, finite class diameters; if `breaks_cm` is
+#'   given, one break more than classes, increasing breaks (the last may be
+#'   `Inf` for an open class), and each class diameter inside its class.
+#' @param dbh_rep Numeric vector. Class representative diameters (cm).
+#' @param breaks_cm Numeric vector of class breaks (cm), or `NULL` to check
+#'   `dbh_rep` only.
+#' @param fun Character. Name of the calling function, for the message.
+#' @return `invisible(TRUE)`; stops with an error otherwise.
+#' @keywords internal
+check_dbh_grid_ <- function(dbh_rep, breaks_cm = NULL, fun) {
+  if (!is.numeric(dbh_rep) || length(dbh_rep) < 2L ||
+      any(!is.finite(dbh_rep)) || any(dbh_rep <= 0) ||
+      any(diff(dbh_rep) <= 0)) {
+    stop(sprintf(paste0(
+      "%s(): `dbh_rep` must hold at least 2 increasing, positive, finite ",
+      "class diameters (cm), one per DBH class."), fun), call. = FALSE)
+  }
+  if (is.null(breaks_cm)) return(invisible(TRUE))
+  if (!is.numeric(breaks_cm) || anyNA(breaks_cm) ||
+      length(breaks_cm) != length(dbh_rep) + 1L) {
+    stop(sprintf(paste0(
+      "%s(): `breaks_cm` must have one value more than `dbh_rep` (lower ",
+      "bounds of the %d classes plus the upper bound of the last class); ",
+      "it has %d values."), fun, length(dbh_rep), length(breaks_cm)),
+      call. = FALSE)
+  }
+  if (any(diff(breaks_cm) <= 0)) {
+    stop(sprintf("%s(): `breaks_cm` must be increasing.", fun), call. = FALSE)
+  }
+  lower   <- breaks_cm[-length(breaks_cm)]
+  upper   <- breaks_cm[-1L]
+  outside <- which(dbh_rep < lower | dbh_rep > upper)
+  if (length(outside)) {
+    i <- outside[1]
+    stop(sprintf(paste0(
+      "%s(): class diameter `dbh_rep[%d]` = %g cm lies outside its class ",
+      "%g-%g cm of `breaks_cm`. Each class diameter must lie inside its ",
+      "class."), fun, i, dbh_rep[i], lower[i], upper[i]), call. = FALSE)
+  }
+  invisible(TRUE)
+}
+
+
 # 6e ---- SSD generators (exported) ------------------------------------------
 
 #' Generate a Weibull (unimodal) synthetic SSD with exact N and BA constraints
@@ -2573,8 +2622,9 @@ cao_baldwin_solver_ <- function(n_seed, N_target, BA_target,
 #' @param BA_target Numeric. Target basal area (m\eqn{^2}/ha).
 #' @param dbh_rep Numeric vector. Class representative diameters (cm).
 #'   Default: [SG_DBH_MIDPOINTS].
-#' @param breaks_cm Numeric vector. Class break points (cm).
-#'   Default: [SG_DBH_BREAKS].
+#' @param breaks_cm Numeric vector. Class break points (cm), one more than
+#'   `dbh_rep`; each value of `dbh_rep` must lie inside its class (otherwise
+#'   an error). Default: [SG_DBH_BREAKS].
 #' @return Numeric vector (length = `length(dbh_rep)`) of stems/ha per class.
 #' @seealso [generate_ssd_reverse_j()], [generate_ssd_bimodal()],
 #'   [classify_ssd()], [SG_DBH_MIDPOINTS], [SG_DBH_BREAKS].
@@ -2584,6 +2634,7 @@ cao_baldwin_solver_ <- function(n_seed, N_target, BA_target,
 generate_ssd_weibull <- function(c_shape, N_target, BA_target,
                                   dbh_rep   = SG_DBH_MIDPOINTS,
                                   breaks_cm = SG_DBH_BREAKS) {
+  check_dbh_grid_(dbh_rep, breaks_cm, "generate_ssd_weibull")
   dG     <- stand_qmd(N_target, BA_target)
   b      <- siipilehto_scale_(d_gM = dG, c_shape = c_shape)
   p      <- weibull_class_probs_(b_scale = b, c_shape = c_shape,
@@ -2611,8 +2662,8 @@ generate_ssd_weibull <- function(c_shape, N_target, BA_target,
 #'   uneven-aged, 2.0 = steep reverse-J (dense regeneration).
 #' @param N_target Numeric. Target stem density (stems/ha).
 #' @param BA_target Numeric. Target basal area (m\eqn{^2}/ha).
-#' @param dbh_rep Numeric vector. Class representative diameters (cm).
-#'   Default: [SG_DBH_MIDPOINTS].
+#' @param dbh_rep Numeric vector. Class representative diameters (cm),
+#'   increasing. Default: [SG_DBH_MIDPOINTS].
 #' @return Numeric vector (length = `length(dbh_rep)`) of stems/ha per class.
 #' @references Murphy & Farrar (1982) Forest Science.
 #' @seealso [generate_ssd_weibull()], [generate_ssd_bimodal()],
@@ -2622,6 +2673,7 @@ generate_ssd_weibull <- function(c_shape, N_target, BA_target,
 #' @export
 generate_ssd_reverse_j <- function(q, N_target, BA_target,
                                     dbh_rep = SG_DBH_MIDPOINTS) {
+  check_dbh_grid_(dbh_rep, NULL, "generate_ssd_reverse_j")
   n_seed <- deliocourt_seeds_(N_target, q, n_classes = length(dbh_rep))
   cao_baldwin_solver_(n_seed, N_target, BA_target, midpoints_cm = dbh_rep)
 }
@@ -2656,7 +2708,8 @@ generate_ssd_reverse_j <- function(q, N_target, BA_target,
 #' @param dbh_rep Numeric vector. Class representative diameters (cm).
 #'   Default: [SG_DBH_MIDPOINTS].
 #' @param breaks_cm Numeric vector. Class break points including final `Inf`
-#'   (cm). Default: [SG_DBH_BREAKS].
+#'   (cm), one more than `dbh_rep`; each value of `dbh_rep` must lie inside
+#'   its class (otherwise an error). Default: [SG_DBH_BREAKS].
 #' @param theta_cm Numeric. Minimum measured DBH (cm); understory mode must
 #'   exceed `theta_cm + sigma` to avoid the Weibull fallback.
 #'   Default: [SG_DBH_THETA].
@@ -2673,6 +2726,7 @@ generate_ssd_bimodal <- function(r1 = 0.50, r2 = 1.50,
                                   dbh_rep   = SG_DBH_MIDPOINTS,
                                   breaks_cm = SG_DBH_BREAKS,
                                   theta_cm  = SG_DBH_THETA) {
+  check_dbh_grid_(dbh_rep, breaks_cm, "generate_ssd_bimodal")
   dG    <- stand_qmd(N_target, BA_target)
   mu1   <- r1 * dG
   mu2   <- r2 * dG

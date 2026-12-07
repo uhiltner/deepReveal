@@ -15,8 +15,8 @@ uneven-aged, 2.0 = steep reverse-J (dense regeneration).}
 
 \item{BA_target}{Numeric. Target basal area (m\eqn{^2}/ha).}
 
-\item{dbh_rep}{Numeric vector. Class representative diameters (cm).
-Default: [SG_DBH_MIDPOINTS].}
+\item{dbh_rep}{Numeric vector. Class representative diameters (cm),
+increasing. Default: [SG_DBH_MIDPOINTS].}
 }
 \value{
 Numeric vector (length = `length(dbh_rep)`) of stems/ha per class.

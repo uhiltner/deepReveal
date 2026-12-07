@@ -33,7 +33,8 @@ Default: 0.12.}
 Default: [SG_DBH_MIDPOINTS].}
 
 \item{breaks_cm}{Numeric vector. Class break points including final `Inf`
-(cm). Default: [SG_DBH_BREAKS].}
+(cm), one more than `dbh_rep`; each value of `dbh_rep` must lie inside
+its class (otherwise an error). Default: [SG_DBH_BREAKS].}
 
 \item{theta_cm}{Numeric. Minimum measured DBH (cm); understory mode must
 exceed `theta_cm + sigma` to avoid the Weibull fallback.

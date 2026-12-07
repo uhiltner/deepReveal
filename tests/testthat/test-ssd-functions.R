@@ -101,6 +101,27 @@ test_that("generate_ssd_bimodal conserves N and BA exactly (absolute error < 1e-
   expect_lt(abs(stand_basal_area(ssd) - 28), 1e-8)
 })
 
+test_that("generators stop when dbh_rep and breaks_cm describe different classes (O-3)", {
+  # v0.2.0: 12 class diameters with the 10 default classes returned 10 values
+  expect_error(generate_ssd_weibull(2.5, 400, 28, dbh_rep = c(SG_DBH_MIDPOINTS, 60, 70)),
+               "`breaks_cm` must have one value more than `dbh_rep`")
+  expect_error(generate_ssd_bimodal(N_target = 800, BA_target = 35,
+                                    dbh_rep = c(SG_DBH_MIDPOINTS, 60)),
+               "`breaks_cm` must have one value more than `dbh_rep`")
+  # v0.2.0: a class diameter of 16 cm for the 11.5-15 cm class gave an SSD
+  expect_error(generate_ssd_weibull(2.5, 400, 28, dbh_rep = replace(SG_DBH_MIDPOINTS, 2, 16)),
+               "`dbh_rep\\[2\\]` = 16 cm lies outside its class 11.5-15 cm")
+  expect_error(generate_ssd_reverse_j(1.3, 400, 20, dbh_rep = rev(SG_DBH_MIDPOINTS)),
+               "increasing")
+  expect_error(generate_ssd_weibull(2.5, 400, 28, breaks_cm = rev(SG_DBH_BREAKS)),
+               "increasing")
+  # a consistent user grid (e.g. 12 cm threshold, 4 classes) works
+  ssd <- generate_ssd_weibull(2.5, 300, 25, dbh_rep = c(14, 22.5, 32.5, 45),
+                              breaks_cm = c(12, 17, 27.5, 37.5, Inf))
+  expect_length(ssd, 4)
+  expect_lt(abs(sum(ssd) - 300), 1e-8)
+})
+
 test_that("generators return non-negative stem counts", {
   expect_true(all(generate_ssd_weibull(2.5, 400, 28) >= 0))
   expect_true(all(generate_ssd_reverse_j(1.3, 300, 20) >= 0))

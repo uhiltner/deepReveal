@@ -24,8 +24,9 @@ generate_ssd_weibull(
 \item{dbh_rep}{Numeric vector. Class representative diameters (cm).
 Default: [SG_DBH_MIDPOINTS].}
 
-\item{breaks_cm}{Numeric vector. Class break points (cm).
-Default: [SG_DBH_BREAKS].}
+\item{breaks_cm}{Numeric vector. Class break points (cm), one more than
+`dbh_rep`; each value of `dbh_rep` must lie inside its class (otherwise
+an error). Default: [SG_DBH_BREAKS].}
 }
 \value{
 Numeric vector (length = `length(dbh_rep)`) of stems/ha per class.
