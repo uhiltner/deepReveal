@@ -250,6 +250,23 @@ test_that("realised_shape uses the default classifier, with the open top class (
   expect_gt(x[10], x[9])
 })
 
+test_that("generators flag a QMD between 8 and 9.75 cm, with the class-diameter reason (N-3)", {
+  # QMD 9 cm: above the 8 cm inventory threshold, but below the smallest
+  # class diameter (9.75 cm), as for the stands Paper 1 flagged.
+  ba_qmd9 <- 600 * pi / 4 * 0.09^2                   # 3.817 m2/ha
+  expect_lt(abs(stand_qmd(600, ba_qmd9) - 9), 1e-12)
+  for (gen in list(function() generate_ssd_weibull(2.5, 600, ba_qmd9),
+                   function() generate_ssd_reverse_j(1.5, 600, ba_qmd9))) {
+    r <- with_warnings(gen())
+    expect_length(r$warnings, 1)
+    expect_true(grepl(paste0("quadratic mean diameter (9.00 cm) lies outside the range ",
+                             "of the class diameters (9.75 to 55 cm)"),
+                      r$warnings[1], fixed = TRUE))
+    expect_identical(attr(r$value, "targets_met"), FALSE)
+    expect_lt(abs(attr(r$value, "ba_realised") - 600 * pi / 4 * 0.0975^2), 1e-10)
+  }
+})
+
 test_that("generate_ssd_bimodal reports the Weibull fallback with a warning and an attribute (M2)", {
   # 1200 stems/ha, 15 m2/ha: understory mode 6.3 cm < theta_cm + sigma.
   # v0.2.0 returned the Weibull SSD without any notice.
