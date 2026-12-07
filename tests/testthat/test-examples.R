@@ -10,13 +10,13 @@ library(deepReveal)
 #
 # The examples added with the fixes of the development version (plain-vector
 # KL, smoothing 1e-6, a dropped NA row, class shares in classify_ssd() and
-# compute_prediction_metrics()) are tested here as well; each of these tests
-# fails on v0.2.0.
+# compute_prediction_metrics(); the realised shape and the flags of the SSD
+# generators, the open top class in classify_ssd(), random factors per stand
+# in perturb_features()) are tested here as well; each of these tests fails
+# on v0.2.0. The results shown in README.md and in the vignette (Workflow 4)
+# are tested at the end of this file.
 #
-# Not tested here on purpose (known issues, see NEWS.md; fixes planned for
-# v0.3.0):
-#   - the shape of generate_ssd_reverse_j() output (it can bend upwards in the
-#     large classes), so only N and BA are checked for that example;
+# Not tested here on purpose (known issue, see NEWS.md; fix planned):
 #   - the per-class "KL" column of analyze_and_visualize_predictions(), which
 #     does not measure the fit of a stem size distribution.
 #
@@ -155,6 +155,20 @@ test_that("classify_ssd example 3: shares summing a hair below 1 give the stem-c
   expect_true(is.na(sparse$n_peaks))
 })
 
+test_that("classify_ssd example 4: a heavy open top class is a second peak unless left out", {
+  heavy_top <- c(200, 140, 95, 65, 45, 30, 20, 14, 10, 70)
+  expect_identical(sum(heavy_top), 689)
+  with_top <- classify_ssd(heavy_top, stem_number = 689)
+  expect_identical(with_top$category, "Bimodal")
+  # smoothed open class (10 + 70) / 2 = 40 against the smoothed class 1
+  # (200 + 140) / 2 = 170
+  expect_abs_close(with_top$secondary_peak_ratio, 40 / 170, 1e-12)
+  without_top <- classify_ssd(heavy_top, stem_number = 689, exclude_open_class = TRUE)
+  expect_identical(without_top$category, "Reverse-J")
+  # classes 1 to 9 decline strictly: Spearman rho -1
+  expect_abs_close(without_top$spearman_rho, -1, 1e-12)
+})
+
 
 # --- stand_qmd() and stand_basal_area() ---------------------------------------
 
@@ -190,32 +204,76 @@ test_that("SG_DBH_* examples: the documented class grid and consistent midpoints
 })
 
 
-# --- SSD generators: N and BA of the examples ---------------------------------
+# --- SSD generators: N, BA, realised shape and flags of the examples ----------
 
-test_that("generate_ssd_weibull example: exact N and BA, unimodal", {
+test_that("generate_ssd_weibull example: exact N and BA, realised shape Unimodal", {
   ssd <- generate_ssd_weibull(c_shape = 2.5, N_target = 600, BA_target = 28)
   expect_length(ssd, 10)
   expect_true(all(ssd >= 0))
   expect_abs_close(sum(ssd), 600, 1e-8)
   expect_abs_close(ba_by_hand(ssd), 28, 1e-8)
   expect_identical(classify_ssd(ssd, stem_number = 600)$category, "Unimodal")
+  expect_identical(attr(ssd, "realised_shape"), "Unimodal")
+  expect_true(attr(ssd, "targets_met"))
+  expect_abs_close(attr(ssd, "ba_realised"), 28, 1e-8)
 })
 
-test_that("generate_ssd_reverse_j example: exact N and BA (shape not tested, known issue)", {
+test_that("generate_ssd_weibull example: 600 stems/ha with 2 m2/ha cannot be met and is flagged", {
+  expect_warning(
+    young <- generate_ssd_weibull(c_shape = 2.5, N_target = 600, BA_target = 2),
+    "cannot both be met"
+  )
+  # quadratic mean diameter sqrt(2 / 600 * 40000 / pi) = 6.51 cm < 9.75 cm
+  expect_abs_close(stand_qmd(N_target = 600, BA_target = 2), sqrt(2 / 600 * 40000 / pi), 1e-12)
+  expect_false(attr(young, "targets_met"))
+  # N is kept: all 600 stems in the smallest class (9.75 cm)
+  expect_abs_close(young, c(600, rep(0, 9)), 1e-8)
+  expect_abs_close(attr(young, "ba_realised"), 600 * pi / 4 * 0.0975^2, 1e-8)
+  expect_abs_close(attr(young, "ba_realised"), 4.47971477, 1e-8)
+})
+
+test_that("generate_ssd_reverse_j example: exact N and BA, realised shape Reverse-J or Bimodal", {
   ssd <- generate_ssd_reverse_j(q = 1.5, N_target = 800, BA_target = 32)
   expect_length(ssd, 10)
   expect_true(all(ssd >= 0))
   expect_abs_close(sum(ssd), 800, 1e-8)
   expect_abs_close(ba_by_hand(ssd), 32, 1e-8)
+  expect_identical(attr(ssd, "realised_shape"), "Reverse-J")
+  # a plain q = 1.3 series with 400 stems/ha holds about 18.2 m2/ha
+  g <- 1.3^-(0:9)
+  expect_abs_close(ba_by_hand(400 * g / sum(g)), 18.2293621, 1e-7)
+  # 20 m2/ha: the series stays declining; 28 m2/ha: the large classes rise again
+  rj20 <- generate_ssd_reverse_j(q = 1.3, N_target = 400, BA_target = 20)
+  rj28 <- generate_ssd_reverse_j(q = 1.3, N_target = 400, BA_target = 28)
+  expect_identical(attr(rj20, "realised_shape"), "Reverse-J")
+  expect_identical(attr(rj28, "realised_shape"), "Bimodal")
+  expect_true(attr(rj28, "targets_met"))
+  expect_true(all(diff(as.numeric(rj20)) < 0))
+  expect_gt(rj28[10], rj28[7])
+  expect_identical(attr(rj28, "realised_shape"),
+                   classify_ssd(as.numeric(rj28), stem_number = 400)$category)
 })
 
-test_that("generate_ssd_bimodal example: exact N and BA, bimodal", {
+test_that("generate_ssd_bimodal example: exact N and BA, Bimodal, and the reported fallback", {
   ssd <- generate_ssd_bimodal(r1 = 0.50, r2 = 1.50, N_target = 800, BA_target = 35)
   expect_length(ssd, 10)
   expect_true(all(ssd >= 0))
   expect_abs_close(sum(ssd), 800, 1e-8)
   expect_abs_close(ba_by_hand(ssd), 35, 1e-8)
   expect_identical(classify_ssd(ssd, stem_number = 800)$category, "Bimodal")
+  expect_identical(attr(ssd, "realised_shape"), "Bimodal")
+  expect_false(attr(ssd, "weibull_fallback"))
+  # 1200 stems/ha with 15 m2/ha: the cohorts cannot be separated
+  expect_warning(
+    dense <- generate_ssd_bimodal(N_target = 1200, BA_target = 15),
+    "A Weibull SSD \\(c_shape = 2.5\\) is returned instead"
+  )
+  expect_true(attr(dense, "weibull_fallback"))
+  expect_identical(attr(dense, "realised_shape"), "Reverse-J")
+  weib <- suppressWarnings(generate_ssd_weibull(c_shape = 2.5, N_target = 1200, BA_target = 15))
+  expect_abs_close(dense, weib, 1e-12)
+  expect_abs_close(dense[1:3], c(578.074637, 416.504492, 205.420871), 1e-6)
+  expect_abs_close(dense[4:10], rep(0, 7), 1e-8)
 })
 
 
@@ -287,6 +345,30 @@ test_that("perturb_features example: +10 % basal area, then min-max scaling", {
   expect_abs_close(X_perturbed[, 1], c(300, 700) / 1900, 1e-15)
   # basal area x 1.1 (22 and 38.5 m2/ha), scaled: (BA - 5) / (60 - 5)
   expect_abs_close(X_perturbed[, 2], c(17, 33.5) / 55, 1e-14)
+})
+
+test_that("perturb_features example 2: one random factor per stand and feature", {
+  stands <- data.frame(stem_number.ha_raw   = c(400, 800),
+                       basal_area.m2.ha_raw = c(20, 35))
+  scalers <- list(min = c(stem_number.ha_raw = 100,  basal_area.m2.ha_raw = 5),
+                  max = c(stem_number.ha_raw = 2000, basal_area.m2.ha_raw = 60))
+  set.seed(1)
+  X_noisy <- perturb_features(
+    features_raw  = stands,
+    perturb_feats = c("stem_number.ha_raw", "basal_area.m2.ha_raw"),
+    scalers       = scalers,
+    feature_order = c("stem_number.ha_raw", "basal_area.m2.ha_raw"),
+    noise_level   = 0.10
+  )
+  m <- attr(X_noisy, "multipliers")
+  # R's uniform draws between 0.9 and 1.1, stand by stand, then feature by feature
+  set.seed(1)
+  m_hand <- matrix(runif(4, min = 0.9, max = 1.1), nrow = 2)
+  expect_abs_close(m, m_hand, 1e-15)
+  expect_abs_close(m, c(0.953101733, 0.974424780, 1.014570673, 1.081641558), 1e-9)
+  expect_true(all(m >= 0.9 & m <= 1.1))
+  expect_abs_close(X_noisy[, 1], (c(400, 800) * m_hand[, 1] - 100) / 1900, 1e-15)
+  expect_abs_close(X_noisy[, 2], (c(20, 35) * m_hand[, 2] - 5) / 55, 1e-15)
 })
 
 
@@ -429,3 +511,61 @@ test_that("generate_feature_set_prediction_plots example: returned and saved sta
   expect_true(file.exists(file.path(out_dir, "fs_plots", "full",
                                     "preds_vs_true_full_scatter.pdf")))
 })
+
+
+# --- README.md and vignette, Workflow 4 -----------------------------------------
+# Results printed or stated in README.md ("Quick start") and in the vignette
+# (subsections 1-3 of Workflow 4), 400 stems/ha and 28 m2/ha.
+
+test_that("README and vignette: realised shapes of the three reference SSDs", {
+  N <- 400; BA <- 28
+  ssd_weibull   <- generate_ssd_weibull(c_shape = 2.5, N_target = N, BA_target = BA)
+  ssd_reverse_j <- generate_ssd_reverse_j(q = 1.3,    N_target = N, BA_target = BA)
+  ssd_bimodal   <- generate_ssd_bimodal(r1 = 0.5, r2 = 1.5, N_target = N, BA_target = BA)
+  for (ssd in list(ssd_weibull, ssd_reverse_j, ssd_bimodal)) {
+    expect_abs_close(sum(ssd), N, 1e-8)
+    expect_abs_close(ba_by_hand(ssd), BA, 1e-8)
+    expect_true(attr(ssd, "targets_met"))
+  }
+  expect_abs_close(stand_qmd(N_target = N, BA_target = BA), sqrt(BA / N * 40000 / pi), 1e-12)
+  expect_identical(attr(ssd_weibull,   "realised_shape"), "Unimodal")
+  expect_identical(attr(ssd_reverse_j, "realised_shape"), "Bimodal")
+  expect_identical(attr(ssd_bimodal,   "realised_shape"), "Bimodal")
+  expect_identical(attr(generate_ssd_reverse_j(q = 1.3, N_target = N, BA_target = 20),
+                        "realised_shape"), "Reverse-J")
+  # vignette subsection 2: classify_ssd() gives the same categories
+  expect_identical(
+    vapply(list(ssd_weibull, ssd_reverse_j, ssd_bimodal),
+           function(x) classify_ssd(x, stem_number = N)$category, ""),
+    c("Unimodal", "Bimodal", "Bimodal"))
+  # the reverse-J SSD of the README, pinned (stems/ha)
+  expect_abs_close(ssd_reverse_j,
+                   c(84.4043, 62.6027, 46.8285, 36.1355, 29.3031,
+                     25.6077, 24.4923, 25.5288, 28.3878, 36.7093), 1e-4)
+})
+
+test_that("README and vignette: JSD and prediction metrics of the reference SSDs", {
+  N <- 400; BA <- 28
+  ssd_weibull   <- generate_ssd_weibull(c_shape = 2.5, N_target = N, BA_target = BA)
+  ssd_reverse_j <- generate_ssd_reverse_j(q = 1.3,    N_target = N, BA_target = BA)
+  # README: JSD between the Weibull and the reverse-J reference SSD
+  p <- ssd_weibull / N; q <- as.numeric(ssd_reverse_j) / N
+  p_s <- (p + 1e-9) / sum(p + 1e-9); q_s <- (q + 1e-9) / sum(q + 1e-9); mid <- (p_s + q_s) / 2
+  jsd <- jsd_divergence(ssd_weibull / sum(ssd_weibull), ssd_reverse_j / sum(ssd_reverse_j))
+  expect_abs_close(jsd, 0.5 * sum(p_s * log(p_s / mid)) + 0.5 * sum(q_s * log(q_s / mid)), 1e-12)
+  expect_abs_close(jsd, 0.0532057874, 1e-9)
+  # README uses c_shape = 3.5 as the "prediction", the vignette c_shape = 3.0
+  pinned <- list(`3.5` = c(0.7495236655, 0.0207573738, 10.8663900269, 0.5805271532),
+                 `3`   = c(0.7435201508, 0.0192955928,  8.7440155356, 0.7283841456))
+  for (c_shape in c(3.5, 3)) {
+    pred <- generate_ssd_weibull(c_shape = c_shape, N_target = N, BA_target = BA)
+    m <- compute_prediction_metrics(true_abs = ssd_weibull, pred_rel = pred / sum(pred),
+                                    N_total = N)
+    expect_identical(names(m), c("kl", "jsd", "rmse", "r2"))
+    obs <- as.numeric(ssd_weibull); pred_abs <- as.numeric(pred) / sum(pred) * N
+    expect_abs_close(m$rmse, sqrt(mean((obs - pred_abs)^2)), 1e-10)
+    expect_abs_close(m$r2, 1 - sum((obs - pred_abs)^2) / sum((obs - mean(obs))^2), 1e-12)
+    expect_abs_close(unlist(m), pinned[[format(c_shape)]], 1e-8)
+  }
+})
+
