@@ -90,12 +90,12 @@ RMSE = root mean squared error; R² = coefficient of determination.
   - Who is affected: anyone who uses the generated SSDs as reference
     archetypes. Workaround: check the realised shape of each generated SSD
     with `classify_ssd()`.
-  - Fix status: fixed in the development version (from 21 December 2026).
-    The shape is still bent where N and BA require it, but every generated
-    SSD now carries its realised shape, `attr(x, "realised_shape")` (the
-    `classify_ssd()` category), and README and vignette show it. The example
-    above is reported as "Bimodal"; with 20 instead of 28 m²/ha the same
-    q = 1.3 gives a "Reverse-J".
+  - Fix status: reported in the development version (from 21 December
+    2026): by design (N and BA are kept exact) the shape can still bend, but
+    every generated SSD now carries its realised shape (attribute
+    `realised_shape`), and the help pages, README and vignette explain why.
+    The example above is reported as "Bimodal"; with 20 instead of 28 m²/ha
+    the same q = 1.3 gives a "Reverse-J".
 
 - **SSD generators: impossible N and BA targets give a wrong BA without a
   warning** (`generate_ssd_weibull()`, `generate_ssd_reverse_j()`,
@@ -309,7 +309,10 @@ behaviour can give a different result, an error or a warning:
   `generate_ssd_bimodal()`): the returned vector is unchanged, but it now
   carries the attributes `realised_shape`, `ba_realised` and `targets_met`
   (`generate_ssd_bimodal()` also `weibull_fallback`). Targets that cannot be
-  met and the bimodal fallback now give a warning. New errors: N or BA
+  met and the bimodal fallback now give a warning. Code that compares
+  generator output with stored plain numbers (`identical()`, `all.equal()`,
+  `testthat::expect_equal()`) must apply `as.numeric()` first, because the
+  attributes make the comparison fail. New errors: N or BA
   targets that are not one positive, finite number; `dbh_rep` and
   `breaks_cm` that describe different classes (for example different
   lengths, or a class diameter outside its class).
