@@ -42,7 +42,14 @@ Applies multiplicative noise to selected features in a raw
 
   Features not in `perturb_feats` are passed through unchanged before
   scaling. Features absent from `scalers$min` (not normalised during
-  training) are passed through without scaling.
+  training) are passed through without scaling, with a warning that names
+  them (a missing scaler is more often a mistake than a choice). To pass a
+  feature unchanged on purpose (for example a coded category), give it
+  `min = 0` and `max = 1` in `scalers`; then no warning is given.
+
+  \strong{Inputs that stop with an error:} a `multipliers` vector whose
+  length differs from `perturb_feats`, and feature names that are not
+  columns of `features_raw`.
 
   **No clamping is applied** after scaling. Multipliers that push a raw
   value outside the training range produce scaled values outside `[0, 1]`,

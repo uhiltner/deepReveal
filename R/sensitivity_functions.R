@@ -3074,7 +3074,14 @@ compute_prediction_metrics <- function(true_abs, pred_rel,
 #'
 #'   Features not in `perturb_feats` are passed through unchanged before
 #'   scaling. Features absent from `scalers$min` (not normalised during
-#'   training) are passed through without scaling.
+#'   training) are passed through without scaling, with a warning that names
+#'   them (a missing scaler is more often a mistake than a choice). To pass a
+#'   feature unchanged on purpose (for example a coded category), give it
+#'   `min = 0` and `max = 1` in `scalers`; then no warning is given.
+#'
+#'   \strong{Inputs that stop with an error:} a `multipliers` vector whose
+#'   length differs from `perturb_feats`, and feature names that are not
+#'   columns of `features_raw`.
 #'
 #'   **No clamping is applied** after scaling. Multipliers that push a raw
 #'   value outside the training range produce scaled values outside `[0, 1]`,
@@ -3120,6 +3127,27 @@ compute_prediction_metrics <- function(true_abs, pred_rel,
 #' @export
 perturb_features <- function(features_raw, perturb_feats, multipliers,
                                scalers, feature_order) {
+  # Incomplete inputs gave NA columns or unscaled values without a message
+  # before (review findings m1, m2; plan item O-4).
+  not_found <- setdiff(c(perturb_feats, feature_order), names(features_raw))
+  if (length(not_found)) {
+    stop(sprintf("perturb_features(): not a column of `features_raw`: %s.",
+                 paste(not_found, collapse = ", ")), call. = FALSE)
+  }
+  if (length(multipliers) != length(perturb_feats)) {
+    stop(sprintf(paste0(
+      "perturb_features(): `multipliers` has %d values for %d features in ",
+      "`perturb_feats`; give one multiplier per feature, in the same order."),
+      length(multipliers), length(perturb_feats)), call. = FALSE)
+  }
+  unscaled <- setdiff(feature_order, names(scalers$min))
+  if (length(unscaled)) {
+    warning(sprintf(paste0(
+      "perturb_features(): no scaler for %s; passed to the output unscaled. ",
+      "If this is intended, give the feature min = 0 and max = 1 in `scalers`."),
+      paste(unscaled, collapse = ", ")), call. = FALSE)
+  }
+
   fn <- features_raw
   for (k in seq_along(perturb_feats)) {
     feat       <- perturb_feats[k]
@@ -3132,5 +3160,6 @@ perturb_features <- function(features_raw, perturb_feats, multipliers,
                          (scalers$max[[feat_name]] - scalers$min[[feat_name]])
     }
   }
-  as.matrix(fs[, feature_order])
+  # drop = FALSE keeps the column name when feature_order has one feature
+  as.matrix(fs[, feature_order, drop = FALSE])
 }
