@@ -7,38 +7,78 @@
 perturb_features(
   features_raw,
   perturb_feats,
-  multipliers,
+  multipliers = NULL,
   scalers,
-  feature_order
+  feature_order,
+  noise_level = NULL,
+  factor_per = c("stand", "data_set")
 )
 }
 \arguments{
 \item{features_raw}{Data frame. Raw (unscaled) feature values, one row per
-observation. Column names must match those in `scalers` and `feature_order`.}
+observation (stand). Column names must match those in `scalers` and
+`feature_order`.}
 
 \item{perturb_feats}{Character vector. Names of features to perturb.}
 
-\item{multipliers}{Numeric vector. Multiplicative factor for each feature in
-`perturb_feats`, same length and order. A value of 1.10 applies a +10\%
-perturbation.}
+\item{multipliers}{Numeric vector with one factor per feature in
+`perturb_feats` (same order; the same factor for all stands), or a
+numeric matrix with `nrow(features_raw)` rows and
+`length(perturb_feats)` columns (one factor per stand and feature).
+A value of 1.10 applies a +10\% perturbation. Leave `NULL` when
+`noise_level` is given.}
 
 \item{scalers}{Named list with elements `$min` and `$max`, each a named
 numeric vector of per-feature min-max scaling bounds from model training.}
 
 \item{feature_order}{Character vector. Column order for the output matrix,
 matching the input order the model expects.}
+
+\item{noise_level}{Numeric, one value (all features) or one per feature in
+`perturb_feats`, each in `[0, 1)`. If given, the factors are drawn from
+a uniform distribution between `1 - noise_level` and `1 + noise_level`
+(e.g. `0.1` = up to +-10 \%). Default `NULL` (use `multipliers`).}
+
+\item{factor_per}{Character, used only with `noise_level`: `"stand"`
+(default) draws one factor per stand and feature (independent errors);
+`"data_set"` draws one factor per feature for all stands (one systematic
+error per feature).}
 }
 \value{
 Numeric matrix with `nrow(features_raw)` rows and
-  `length(feature_order)` columns, ready for `predict(model, ...)`.
+  `length(feature_order)` columns, ready for `predict(model, ...)`. With
+  `noise_level`, the attribute `multipliers` holds the drawn factors
+  (one row per stand, one column per feature in `perturb_feats`).
 }
 \description{
 Applies multiplicative noise to selected features in a raw
   (unscaled) feature data frame, then re-scales all features using training
   scalers and returns a matrix ready for model prediction. Designed for
-  noise-robustness analysis: by varying one or more features by a fixed
-  multiplier and measuring the resulting prediction change, callers can
-  quantify error propagation through the neural network.
+  noise-robustness analysis: by changing one or more features and measuring
+  the resulting prediction change, callers can quantify error propagation
+  through the neural network.
+
+  \strong{Three ways to set the factors.} Give either `multipliers` or
+  `noise_level`:
+  \itemize{
+    \item `multipliers` as a vector, one value per feature: every stand
+      gets the same fixed factor (for example `1.10` = +10 \% basal area
+      in all stands). This is a systematic change, the right tool to ask
+      "what if all inputs were 10 \% too high?".
+    \item `multipliers` as a matrix with one row per stand and one column
+      per feature: each stand gets its own factor, drawn by you (any
+      distribution).
+    \item `noise_level`: the function draws the factors from a uniform
+      distribution between `1 - noise_level` and `1 + noise_level`.
+      With `factor_per = "stand"` (default) each stand gets its own
+      factor for each feature, i.e. independent measurement errors, as
+      in Paper 1 since its fix C4 (6 November 2026). With
+      `factor_per = "data_set"` one factor is drawn per feature and used
+      for all stands, i.e. one random systematic error for the whole data
+      set (the design of Paper 1 before fix C4). The draws use R's random
+      number generator; call `set.seed()` first for reproducible results.
+      The factors used are returned in the attribute `multipliers`.
+  }
 
   Features not in `perturb_feats` are passed through unchanged before
   scaling. Features absent from `scalers$min` (not normalised during
@@ -47,9 +87,12 @@ Applies multiplicative noise to selected features in a raw
   feature unchanged on purpose (for example a coded category), give it
   `min = 0` and `max = 1` in `scalers`; then no warning is given.
 
-  \strong{Inputs that stop with an error:} a `multipliers` vector whose
-  length differs from `perturb_feats`, and feature names that are not
-  columns of `features_raw`.
+  \strong{Inputs that stop with an error:} both or neither of
+  `multipliers` and `noise_level`; a `multipliers` vector whose length
+  differs from `perturb_feats`, or a matrix that does not have one row
+  per stand and one column per feature; non-finite multipliers; a
+  `noise_level` outside `[0, 1)`; and feature names that are not columns
+  of `features_raw`.
 
   **No clamping is applied** after scaling. Multipliers that push a raw
   value outside the training range produce scaled values outside `[0, 1]`,
@@ -65,7 +108,7 @@ stands <- data.frame(stem_number.ha_raw   = c(400, 800),
 scalers <- list(min = c(stem_number.ha_raw = 100,  basal_area.m2.ha_raw = 5),
                 max = c(stem_number.ha_raw = 2000, basal_area.m2.ha_raw = 60))
 
-# +10 \% basal area, then min-max scale both features
+# +10 \% basal area in every stand, then min-max scale both features
 X_perturbed <- perturb_features(
   features_raw  = stands,
   perturb_feats = "basal_area.m2.ha_raw",
@@ -74,6 +117,18 @@ X_perturbed <- perturb_features(
   feature_order = c("stem_number.ha_raw", "basal_area.m2.ha_raw")
 )
 X_perturbed
+
+# Independent measurement errors of up to +-10 \% in both inputs:
+# one random factor per stand and feature
+set.seed(1)
+X_noisy <- perturb_features(
+  features_raw  = stands,
+  perturb_feats = c("stem_number.ha_raw", "basal_area.m2.ha_raw"),
+  scalers       = scalers,
+  feature_order = c("stem_number.ha_raw", "basal_area.m2.ha_raw"),
+  noise_level   = 0.10
+)
+attr(X_noisy, "multipliers")   # the factors drawn, between 0.9 and 1.1
 
 # X_perturbed is the input matrix for a trained model, e.g.
 # preds <- predict(model, X_perturbed, verbose = 0), and each row of preds

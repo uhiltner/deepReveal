@@ -101,6 +101,7 @@ importFrom(stats,
   pnorm,
   predict,
   pweibull,
+  runif,
   setNames,
   var
 )

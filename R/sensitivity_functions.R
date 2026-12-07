@@ -3068,9 +3068,31 @@ compute_prediction_metrics <- function(true_abs, pred_rel,
 #' @description Applies multiplicative noise to selected features in a raw
 #'   (unscaled) feature data frame, then re-scales all features using training
 #'   scalers and returns a matrix ready for model prediction. Designed for
-#'   noise-robustness analysis: by varying one or more features by a fixed
-#'   multiplier and measuring the resulting prediction change, callers can
-#'   quantify error propagation through the neural network.
+#'   noise-robustness analysis: by changing one or more features and measuring
+#'   the resulting prediction change, callers can quantify error propagation
+#'   through the neural network.
+#'
+#'   \strong{Three ways to set the factors.} Give either `multipliers` or
+#'   `noise_level`:
+#'   \itemize{
+#'     \item `multipliers` as a vector, one value per feature: every stand
+#'       gets the same fixed factor (for example `1.10` = +10 \% basal area
+#'       in all stands). This is a systematic change, the right tool to ask
+#'       "what if all inputs were 10 \% too high?".
+#'     \item `multipliers` as a matrix with one row per stand and one column
+#'       per feature: each stand gets its own factor, drawn by you (any
+#'       distribution).
+#'     \item `noise_level`: the function draws the factors from a uniform
+#'       distribution between `1 - noise_level` and `1 + noise_level`.
+#'       With `factor_per = "stand"` (default) each stand gets its own
+#'       factor for each feature, i.e. independent measurement errors, as
+#'       in Paper 1 since its fix C4 (6 November 2026). With
+#'       `factor_per = "data_set"` one factor is drawn per feature and used
+#'       for all stands, i.e. one random systematic error for the whole data
+#'       set (the design of Paper 1 before fix C4). The draws use R's random
+#'       number generator; call `set.seed()` first for reproducible results.
+#'       The factors used are returned in the attribute `multipliers`.
+#'   }
 #'
 #'   Features not in `perturb_feats` are passed through unchanged before
 #'   scaling. Features absent from `scalers$min` (not normalised during
@@ -3079,9 +3101,12 @@ compute_prediction_metrics <- function(true_abs, pred_rel,
 #'   feature unchanged on purpose (for example a coded category), give it
 #'   `min = 0` and `max = 1` in `scalers`; then no warning is given.
 #'
-#'   \strong{Inputs that stop with an error:} a `multipliers` vector whose
-#'   length differs from `perturb_feats`, and feature names that are not
-#'   columns of `features_raw`.
+#'   \strong{Inputs that stop with an error:} both or neither of
+#'   `multipliers` and `noise_level`; a `multipliers` vector whose length
+#'   differs from `perturb_feats`, or a matrix that does not have one row
+#'   per stand and one column per feature; non-finite multipliers; a
+#'   `noise_level` outside `[0, 1)`; and feature names that are not columns
+#'   of `features_raw`.
 #'
 #'   **No clamping is applied** after scaling. Multipliers that push a raw
 #'   value outside the training range produce scaled values outside `[0, 1]`,
@@ -3090,17 +3115,32 @@ compute_prediction_metrics <- function(true_abs, pred_rel,
 #'   accordingly.
 #'
 #' @param features_raw Data frame. Raw (unscaled) feature values, one row per
-#'   observation. Column names must match those in `scalers` and `feature_order`.
+#'   observation (stand). Column names must match those in `scalers` and
+#'   `feature_order`.
 #' @param perturb_feats Character vector. Names of features to perturb.
-#' @param multipliers Numeric vector. Multiplicative factor for each feature in
-#'   `perturb_feats`, same length and order. A value of 1.10 applies a +10\%
-#'   perturbation.
+#' @param multipliers Numeric vector with one factor per feature in
+#'   `perturb_feats` (same order; the same factor for all stands), or a
+#'   numeric matrix with `nrow(features_raw)` rows and
+#'   `length(perturb_feats)` columns (one factor per stand and feature).
+#'   A value of 1.10 applies a +10\% perturbation. Leave `NULL` when
+#'   `noise_level` is given.
 #' @param scalers Named list with elements `$min` and `$max`, each a named
 #'   numeric vector of per-feature min-max scaling bounds from model training.
 #' @param feature_order Character vector. Column order for the output matrix,
 #'   matching the input order the model expects.
+#' @param noise_level Numeric, one value (all features) or one per feature in
+#'   `perturb_feats`, each in `[0, 1)`. If given, the factors are drawn from
+#'   a uniform distribution between `1 - noise_level` and `1 + noise_level`
+#'   (e.g. `0.1` = up to +-10 \%). Default `NULL` (use `multipliers`).
+#' @param factor_per Character, used only with `noise_level`: `"stand"`
+#'   (default) draws one factor per stand and feature (independent errors);
+#'   `"data_set"` draws one factor per feature for all stands (one systematic
+#'   error per feature).
 #' @return Numeric matrix with `nrow(features_raw)` rows and
-#'   `length(feature_order)` columns, ready for `predict(model, ...)`.
+#'   `length(feature_order)` columns, ready for `predict(model, ...)`. With
+#'   `noise_level`, the attribute `multipliers` holds the drawn factors
+#'   (one row per stand, one column per feature in `perturb_feats`).
+#' @importFrom stats runif
 #' @seealso [compute_prediction_metrics()] for evaluating the resulting
 #'   perturbed predictions.
 #' @examples
@@ -3111,7 +3151,7 @@ compute_prediction_metrics <- function(true_abs, pred_rel,
 #' scalers <- list(min = c(stem_number.ha_raw = 100,  basal_area.m2.ha_raw = 5),
 #'                 max = c(stem_number.ha_raw = 2000, basal_area.m2.ha_raw = 60))
 #'
-#' # +10 % basal area, then min-max scale both features
+#' # +10 % basal area in every stand, then min-max scale both features
 #' X_perturbed <- perturb_features(
 #'   features_raw  = stands,
 #'   perturb_feats = "basal_area.m2.ha_raw",
@@ -3121,12 +3161,34 @@ compute_prediction_metrics <- function(true_abs, pred_rel,
 #' )
 #' X_perturbed
 #'
+#' # Independent measurement errors of up to +-10 % in both inputs:
+#' # one random factor per stand and feature
+#' set.seed(1)
+#' X_noisy <- perturb_features(
+#'   features_raw  = stands,
+#'   perturb_feats = c("stem_number.ha_raw", "basal_area.m2.ha_raw"),
+#'   scalers       = scalers,
+#'   feature_order = c("stem_number.ha_raw", "basal_area.m2.ha_raw"),
+#'   noise_level   = 0.10
+#' )
+#' attr(X_noisy, "multipliers")   # the factors drawn, between 0.9 and 1.1
+#'
 #' # X_perturbed is the input matrix for a trained model, e.g.
 #' # preds <- predict(model, X_perturbed, verbose = 0), and each row of preds
 #' # can be compared with the observed SSD via compute_prediction_metrics().
 #' @export
-perturb_features <- function(features_raw, perturb_feats, multipliers,
-                               scalers, feature_order) {
+perturb_features <- function(features_raw, perturb_feats, multipliers = NULL,
+                               scalers, feature_order,
+                               noise_level = NULL,
+                               factor_per  = c("stand", "data_set")) {
+  # Plan item J-16 (initforclim fix C4, 2026-11-06): random factors are drawn
+  # per stand by default. To make one factor per feature for the whole data
+  # set the default, swap the two values in `factor_per` above (question for
+  # Ulrike at S3).
+  factor_per <- match.arg(factor_per)
+  n_stands <- nrow(features_raw)
+  n_feats  <- length(perturb_feats)
+
   # Incomplete inputs gave NA columns or unscaled values without a message
   # before (review findings m1, m2; plan item O-4).
   not_found <- setdiff(c(perturb_feats, feature_order), names(features_raw))
@@ -3134,12 +3196,57 @@ perturb_features <- function(features_raw, perturb_feats, multipliers,
     stop(sprintf("perturb_features(): not a column of `features_raw`: %s.",
                  paste(not_found, collapse = ", ")), call. = FALSE)
   }
-  if (length(multipliers) != length(perturb_feats)) {
-    stop(sprintf(paste0(
-      "perturb_features(): `multipliers` has %d values for %d features in ",
-      "`perturb_feats`; give one multiplier per feature, in the same order."),
-      length(multipliers), length(perturb_feats)), call. = FALSE)
+  if (is.null(multipliers) == is.null(noise_level)) {
+    stop("perturb_features(): give either `multipliers` or `noise_level`, not both or neither.",
+         call. = FALSE)
   }
+
+  drawn <- !is.null(noise_level)
+  if (drawn) {
+    if (!is.numeric(noise_level) || !(length(noise_level) %in% c(1L, n_feats)) ||
+        any(!is.finite(noise_level)) || any(noise_level < 0) ||
+        any(noise_level >= 1)) {
+      stop(sprintf(paste0(
+        "perturb_features(): `noise_level` must be one value or %d values ",
+        "(one per feature in `perturb_feats`), each >= 0 and < 1."), n_feats),
+        call. = FALSE)
+    }
+    lev <- rep_len(noise_level, n_feats)
+    mult_mat <- if (factor_per == "stand") {
+      # column by column: all stands of feature 1, then feature 2, ...
+      matrix(stats::runif(n_stands * n_feats,
+                          min = rep(1 - lev, each = n_stands),
+                          max = rep(1 + lev, each = n_stands)),
+             nrow = n_stands, ncol = n_feats)
+    } else {
+      matrix(rep(stats::runif(n_feats, min = 1 - lev, max = 1 + lev),
+                 each = n_stands),
+             nrow = n_stands, ncol = n_feats)
+    }
+  } else if (is.matrix(multipliers)) {
+    if (!identical(dim(multipliers), c(n_stands, n_feats))) {
+      stop(sprintf(paste0(
+        "perturb_features(): the `multipliers` matrix is %d x %d; it must ",
+        "have one row per stand and one column per feature in ",
+        "`perturb_feats` (%d x %d)."),
+        nrow(multipliers), ncol(multipliers), n_stands, n_feats), call. = FALSE)
+    }
+    mult_mat <- multipliers
+  } else {
+    if (length(multipliers) != n_feats) {
+      stop(sprintf(paste0(
+        "perturb_features(): `multipliers` has %d values for %d features in ",
+        "`perturb_feats`; give one multiplier per feature, in the same order."),
+        length(multipliers), n_feats), call. = FALSE)
+    }
+    mult_mat <- matrix(rep(multipliers, each = n_stands),
+                       nrow = n_stands, ncol = n_feats)
+  }
+  if (!is.numeric(mult_mat) || any(!is.finite(mult_mat))) {
+    stop("perturb_features(): `multipliers` must be finite numbers.",
+         call. = FALSE)
+  }
+
   unscaled <- setdiff(feature_order, names(scalers$min))
   if (length(unscaled)) {
     warning(sprintf(paste0(
@@ -3149,9 +3256,9 @@ perturb_features <- function(features_raw, perturb_feats, multipliers,
   }
 
   fn <- features_raw
-  for (k in seq_along(perturb_feats)) {
+  for (k in seq_len(n_feats)) {
     feat       <- perturb_feats[k]
-    fn[[feat]] <- features_raw[[feat]] * multipliers[k]
+    fn[[feat]] <- features_raw[[feat]] * mult_mat[, k]
   }
   fs <- fn
   for (feat_name in colnames(fn)) {
@@ -3161,5 +3268,10 @@ perturb_features <- function(features_raw, perturb_feats, multipliers,
     }
   }
   # drop = FALSE keeps the column name when feature_order has one feature
-  as.matrix(fs[, feature_order, drop = FALSE])
+  out <- as.matrix(fs[, feature_order, drop = FALSE])
+  if (drawn) {
+    colnames(mult_mat) <- perturb_feats
+    attr(out, "multipliers") <- mult_mat
+  }
+  out
 }
