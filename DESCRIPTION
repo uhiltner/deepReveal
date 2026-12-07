@@ -1,6 +1,6 @@
 Package: deepReveal
 Title: A Framework for Sensitivity Analysis of Neural Networks
-Version: 0.2.0
+Version: 0.2.0.9000
 Date: 2026-07-08
 Authors@R: person("Ulrike", "Hiltner", email = "ulrike.hiltner@usys.ethz.ch", role = c("aut", "cre"),
               comment = c(ORCID = "0000-0001-5663-7068"))
