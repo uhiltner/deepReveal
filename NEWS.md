@@ -90,8 +90,12 @@ RMSE = root mean squared error; R² = coefficient of determination.
   - Who is affected: anyone who uses the generated SSDs as reference
     archetypes. Workaround: check the realised shape of each generated SSD
     with `classify_ssd()`.
-  - Fix status: fix planned for v0.3.0 (the generators will return the
-    realised shape).
+  - Fix status: fixed in the development version (from 21 December 2026).
+    The shape is still bent where N and BA require it, but every generated
+    SSD now carries its realised shape, `attr(x, "realised_shape")` (the
+    `classify_ssd()` category), and README and vignette show it. The example
+    above is reported as "Bimodal"; with 20 instead of 28 m²/ha the same
+    q = 1.3 gives a "Reverse-J".
 
 - **SSD generators: impossible N and BA targets give a wrong BA without a
   warning** (`generate_ssd_weibull()`, `generate_ssd_reverse_j()`,
@@ -105,7 +109,10 @@ RMSE = root mean squared error; R² = coefficient of determination.
     9.75 cm) and stands of a few very large trees (above 55 cm). Workaround:
     check `stand_qmd()` before, or `stand_basal_area()` of the result after,
     generating.
-  - Fix status: fix planned for v0.3.0 (warn and flag impossible targets).
+  - Fix status: fixed in the development version (from 21 December 2026).
+    The functions now warn and set `attr(x, "targets_met")` to `FALSE`; the
+    BA actually reached is in `attr(x, "ba_realised")` (4.48 m²/ha in the
+    example). N is still kept, and the SSD is still returned.
 
 - **`generate_ssd_bimodal()` switches to a single-peaked distribution
   without telling you** (v0.2.0)
@@ -117,7 +124,11 @@ RMSE = root mean squared error; R² = coefficient of determination.
     SSD.
   - Who is affected: users who build sets of two-cohort reference stands.
     Workaround: check each result with `classify_ssd()`.
-  - Fix status: fix planned for v0.3.0.
+  - Fix status: fixed in the development version (from 21 December 2026).
+    The function now warns and gives the reason (for example "the
+    understory mode (r1 x dG = 6.31 cm) lies below ..."), and the result
+    carries `attr(x, "weibull_fallback")` (`TRUE` or `FALSE`) and its
+    realised shape ("Reverse-J" in the example).
 
 - **`perturb_features()`: one factor for all stands, and incomplete inputs
   give `NA` or unscaled values** (v0.2.0)
@@ -129,7 +140,14 @@ RMSE = root mean squared error; R² = coefficient of determination.
     error or a warning.
   - Who is affected: users who simulate measurement errors with this
     function; the second part only if the inputs are incomplete.
-  - Fix status: fix planned for v0.3.0.
+  - Fix status: fixed in the development version (from 21 December 2026).
+    The new argument `noise_level` draws an independent random factor for
+    each stand and feature (for example `noise_level = 0.1` for factors
+    between 0.9 and 1.1); `factor_per = "data_set"` keeps one factor per
+    feature for all stands, and a matrix of `multipliers` gives one factor
+    per stand and feature. A `multipliers` vector of the wrong length and
+    feature names that are not columns of the data now stop with an error;
+    features without scalers give a warning.
 
 - **Vectors of different length are not rejected** (`stand_basal_area()`,
   `jsd_divergence()`, `compute_prediction_metrics()`; v0.2.0)
@@ -138,7 +156,22 @@ RMSE = root mean squared error; R² = coefficient of determination.
     silently reuses the shorter one, and a number is returned.
   - Who is affected: only users who pass vectors of different length by
     mistake.
-  - Fix status: fix planned for v0.3.0.
+  - Fix status: fixed in the development version (from 21 December 2026):
+    vectors of different length stop with an error that gives both lengths.
+    The class order is still not checked.
+
+- **Negative or infinite values give a category or numbers**
+  (`classify_ssd()`, `compute_prediction_metrics()`; v0.2.0)
+  - What happens: a negative class value is read as a stem count, and an
+    infinite one as a very large count, without an error. Examples: an SSD
+    with one negative class was classified "Unimodal", one with an infinite
+    class "Irregular"; `compute_prediction_metrics()` with `N_total = Inf`
+    returned a KL of 1.39, an RMSE of `Inf` and an R² of `-Inf`.
+  - Who is affected: only users whose data contain such values by mistake
+    (for example from a failed unit conversion).
+  - Fix status: fixed in the development version (from 21 December 2026):
+    negative and infinite values stop with an error that names the class.
+    `NA` values are treated as before.
 
 ### Sensitivity and evaluation functions (Workflows 1-3)
 
@@ -268,9 +301,47 @@ RMSE = root mean squared error; R² = coefficient of determination.
 
 ## Changes
 
-Behaviour changes in the development version (from 14 December 2026). They
-fix the known issues above; code that relied on the old behaviour can give
-a different result, an error or a warning:
+Behaviour changes in the development version (from 21 December 2026). They
+fix the known issues above or add options; code that relied on the old
+behaviour can give a different result, an error or a warning:
+
+- SSD generators (`generate_ssd_weibull()`, `generate_ssd_reverse_j()`,
+  `generate_ssd_bimodal()`): the returned vector is unchanged, but it now
+  carries the attributes `realised_shape`, `ba_realised` and `targets_met`
+  (`generate_ssd_bimodal()` also `weibull_fallback`). Targets that cannot be
+  met and the bimodal fallback now give a warning. New errors: N or BA
+  targets that are not one positive, finite number; `dbh_rep` and
+  `breaks_cm` that describe different classes (for example different
+  lengths, or a class diameter outside its class).
+- `generate_ssd_weibull()` and `generate_ssd_bimodal()`: new argument
+  `theta_cm`, the DBH where the Weibull distribution starts (default 8 cm,
+  `SG_DBH_THETA`, as before).
+- `classify_ssd()`: new argument `exclude_open_class` (default `FALSE`, as
+  before). With `TRUE`, the open top class (> 50 cm) is left out of the
+  shape rules, so many large trees in that class no longer form an extra
+  peak at the edge. The help page explains this edge effect.
+- `classify_ssd()` and `compute_prediction_metrics()`: negative or infinite
+  values stop with an error; `compute_prediction_metrics()` also stops for
+  an `N_total` that is not one number or is infinite.
+- `stand_basal_area()`, `jsd_divergence()`, `compute_prediction_metrics()`:
+  vectors of different length stop with an error.
+- `perturb_features()`: new arguments `noise_level` (random factors) and
+  `factor_per` (default `"stand"`: one factor per stand and feature;
+  `"data_set"`: one factor per feature for all stands, the v0.2.0 design).
+  `multipliers` can be a matrix with one factor per stand and feature. When
+  factors are drawn, they are returned in `attr(x, "multipliers")`. New
+  errors: `multipliers` of the wrong length, both or neither of
+  `multipliers` and `noise_level`, feature names that are not columns of
+  the data. New warning: features without scalers (give a feature
+  `min = 0` and `max = 1` to pass it on unchanged on purpose). A single
+  feature now keeps its column name.
+- `SG_DBH_BREAKS` help page: gives the true class widths (two 3.5 cm
+  classes, seven 5 cm classes, one open class above 50 cm).
+- README, vignette and paper: the generators are no longer said to meet N
+  and BA exactly in every case, and the realised shape of the reverse-J
+  example is shown ("Bimodal" at 28 m²/ha, "Reverse-J" at 20 m²/ha).
+
+Behaviour changes in the development version (from 14 December 2026):
 
 - `classify_ssd()`: an SSD whose sum is positive but below 1 (for example
   class shares that add up to 0.9999999) is now classified by its shape; it
