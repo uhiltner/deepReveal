@@ -21,9 +21,8 @@ deepReveal.pdf
 vignettes/*.html
 vignettes/*.R
 doc/
-# inst/doc/ contains the pre-built vignette and must be committed for R CMD check
-!inst/doc/
-!inst/doc/**
+# inst/doc/ holds a pre-built vignette; R CMD build rebuilds it, so it is not stored in git
+inst/doc/
 
 # devtools and usethis files
 _pkgdown.yml
