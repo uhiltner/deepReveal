@@ -46,12 +46,15 @@ You can install the development version of `deepReveal` directly from GitHub usi
 
 ```r
 # install.packages("remotes")
-remotes::install_github("uhiltner/deepReveal")
+remotes::install_github("uhiltner/deepReveal", build_vignettes = TRUE)
 
-# or
+# or, without the vignette
 # install.packages("pak")
 pak::pak("uhiltner/deepReveal")
 ```
+
+The repository does not store a pre-built vignette; `build_vignettes = TRUE` builds the
+current one during installation (this needs the suggested packages `knitr` and `rmarkdown`).
 
 ### From Local Source
 
